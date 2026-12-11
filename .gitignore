@@ -1,0 +1,12 @@
+.godot/
+
+# Exported builds: too large for git (the .exe alone is 100 MB)
+/build/
+
+# Videos: too large for git; see "Saját videó hozzáadása" in README.md
+/videos/*.ogv
+/videos/*.ogv.uid
+
+# IDE
+.vs/
+*.user
