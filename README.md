@@ -1,66 +1,66 @@
 # RetroTV
 
-Godot 4.8 (.NET) projekt: egy régi tévékészülék 3D-modellje egy szobában, a képernyőjén az analóg TV-jelzavarok szimulációjával. A hatások a danki.hu/tv-mixer oldal kombinált tévéjének shaderes átültetései: hangyás kép, szaturációvesztés, szellemkép, V-sync és H-sync vesztés, interferencia, színcsúszás, képinverzió és élesség.
+A Godot 4.8 (.NET) project: a 3D model of an old TV set in a room, with a simulation of analog TV signal faults on its screen. The effects are a shader port of the combined TV on the danki.hu/tv-mixer page: snow, colour loss, ghosting, V-sync and H-sync loss, interference, chroma shift, inversion and sharpness.
 
-## Előfeltételek
+## Requirements
 
-- Godot 4.8 .NET (mono) változat
+- Godot 4.8 .NET (mono) edition
 - .NET 10 SDK
 
-## Megnyitás és futtatás
+## Opening and running
 
-1. A `project.godot` megnyitása a Godot-szerkesztőben.
-2. Futtatás az F5 billentyűvel. Első indításkor a szerkesztő lefordítja a C#-projektet.
+1. Open `project.godot` in the Godot editor.
+2. Press F5 to run. On the first start the editor builds the C# project.
 
-## Kezelés
+## Controls
 
-| Művelet | Hatás |
+| Control | Effect |
 |---|---|
-| Source | Tesztábra vagy a `videos` mappa egyik videója |
-| Pause / Play | A kép és a zaj megállítása |
-| Clean signal | A zavarmentes forráskép |
-| Csúszkák | Az egyes zavarok erőssége; az „All to defaults” visszaállítja az alapértékeket |
-| Volume | A videó hangereje |
-| Jobb egérgomb + húzás | Körbenézés |
-| Görgő | Közelítés, távolítás |
-| H | A vezérlőpanel elrejtése |
-| F11 | Teljes képernyő |
+| Source | The test card or one of the videos in the `videos` folder |
+| Pause / Play | Freezes the picture and the noise |
+| Clean signal | The undisturbed source picture |
+| Sliders | The strength of each fault; "All to defaults" restores the default values |
+| Volume | The video's volume |
+| Right mouse button + drag | Look around |
+| Mouse wheel | Zoom in and out |
+| H | Hide the control panel |
+| F11 | Full screen |
 
-## Felépítés
+## Structure
 
-- `addons/analog_tv/` – a jelfeldolgozó lánc önálló, más projektbe másolható Godot-bővítményként; leírása az [addons/analog_tv/README.md](addons/analog_tv/README.md) fájlban. Az `analog_tv.gd` 360×270-es SubViewportok sorát építi fel, mindegyikben egy-egy shader dolgozza fel az előző lépés képét. A sorrend: szellemkép, élesség, színcsúszás, H-sync (három menetben), V-sync, inverzió, interferencia, hangyás kép, szaturáció. A képkockánkénti véletlen és állapotfüggő értékeket (színkioltó, gördülési fázis, interferencia-szikrák) 30 képkocka/s ütemben számolja, mint a webes változat. A shaderek a `shaders/` almappában, a C#-os burkoló (`AnalogTv`) a `csharp/` almappában van.
-- `scripts/Main.cs` – a szoba, a modell, a kamera és a vezérlőpanel. A láncot az `AnalogTv` burkolón át használja. A modell képernyősíkjai közül csak az üreset hagyja láthatóan, és arra teszi a lánc kimenetét a `crt_screen.gdshader` anyaggal, `Local XZ` módban.
-- `scripts/TestCard.cs` – a webes változat tesztábrája.
+- `addons/analog_tv/` – the signal chain as a self-contained Godot addon that can be copied into other projects; see [addons/analog_tv/README.md](addons/analog_tv/README.md). `analog_tv.gd` builds a series of 360×270 SubViewports, each running one shader on the previous stage's picture. The order: ghosting, sharpness, chroma shift, H-sync (in three passes), V-sync, inversion, interference, snow, saturation. The per-frame random and stateful values (colour killer, roll phase, interference sparks) advance at 30 frames per second, like the web version. The shaders are in the `shaders/` subfolder, the C# wrapper (`AnalogTv`) in `csharp/`.
+- `scripts/Main.cs` – the room, the model, the camera and the control panel. It uses the chain through the `AnalogTv` wrapper. Of the model's screen planes it keeps only the empty one visible and puts the chain's output on it with the `crt_screen.gdshader` material in `Local XZ` mode.
+- `scripts/TestCard.cs` – the web version's test card.
 
-A H-sync sorról sorra épülő állapota (lendkerék, feketeszint-befogás, színreferencia) a `sync_state` lépésben készül: soronként egy fragmens fut, és mindegyik a 0. sortól számolja végig a saját soráig. Így compute shader nélkül, bármelyik renderelővel működik.
+The line-by-line state of H-sync (flywheel, black-level clamp, colour reference) is computed in the `sync_state` stage: one fragment runs per line, and each one works through from line 0 to its own line. This way it needs no compute shader and works with any renderer.
 
-## Saját videó hozzáadása
+## Adding your own video
 
-A git-tároló a mérete miatt nem tartalmazza a Kellogg's-reklámot. A program nélküle a tesztábrával indul. Visszaállításához a WebM-fájl a CREDITS.md-ben megadott Wikimedia Commons-oldalról tölthető le, majd az alábbi paranccsal `videos/kelloggs_corn_flakes_1950s.ogv` néven alakítható át.
+Because of its size, the git repository does not include the Kellogg's commercial; without it the program starts with the test card. To restore it, download the WebM file from the Wikimedia Commons page given in CREDITS.md, then convert it with the command below to `videos/kelloggs_corn_flakes_1950s.ogv`.
 
-A Godot csak Theora (`.ogv`) videót játszik le. Más formátumú videó például ffmpeg-gel alakítható át, majd a `videos` mappába kerül, és a Source listában megjelenik:
-
-```
-ffmpeg -i bemenet.mp4 -vf "scale=-2:480,fps=30" -c:v libtheora -q:v 7 -c:a libvorbis -q:a 4 videos/kimenet.ogv
-```
-
-## Ellenőrzés parancssorból
-
-A program a `--` utáni kapcsolókkal szerkesztő nélkül is ellenőrizhető:
+Godot only plays Theora (`.ogv`) video. Other formats can be converted with ffmpeg, for example; once in the `videos` folder, the video appears in the Source list:
 
 ```
-Godot_v4.8-stable_mono_win64_console.exe --path . -- --source=0 --set=hsync:30,snow:0 --shot=kep.png
+ffmpeg -i input.mp4 -vf "scale=-2:480,fps=30" -c:v libtheora -q:v 7 -c:a libvorbis -q:a 4 videos/output.ogv
 ```
 
-| Kapcsoló | Jelentés |
+## Checking from the command line
+
+The options after `--` let you check the picture without the editor:
+
+```
+Godot_v4.8-stable_mono_win64_console.exe --path . -- --source=0 --set=hsync:30,snow:0 --shot=picture.png
+```
+
+| Option | Meaning |
 |---|---|
-| `--source=<n>` | Forrás sorszáma (0 = tesztábra) |
-| `--set=azonosító:érték,...` | Csúszkák beállítása (azonosítók: snow, sat, ghost, vroll, hsync, intf, chroma, inv, sharp) |
-| `--zoom=<szorzó>` | Közelítés |
-| `--hide-panel` | A panel elrejtése |
-| `--shot=<fájl.png>` | Képernyőkép és a lánc 360×270-es képe (`<fájl>_picture.png`) mentése, az átlagos képkockaidő kiírása, majd kilépés |
-| `--frames=<n>` | Hányadik képkockánál készüljön a kép (alapértelmezés: 90) |
+| `--source=<n>` | Source index (0 = test card) |
+| `--set=id:value,...` | Slider values in percent (ids: snow, sat, ghost, vroll, hsync, intf, chroma, inv, sharp) |
+| `--zoom=<factor>` | Zoom in |
+| `--hide-panel` | Hide the panel |
+| `--shot=<file.png>` | Save a screenshot and the chain's 360×270 picture (`<file>_picture.png`), print the average frame time, then quit |
+| `--frames=<n>` | The frame at which the shot is taken (default: 90) |
 
-## Felhasznált anyagok
+## Credits
 
-A modell és a videó forrása és licence a `CREDITS.md` fájlban található.
+The sources and licences of the model and the video are listed in `CREDITS.md`.

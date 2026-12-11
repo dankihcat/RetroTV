@@ -1,37 +1,37 @@
-# Analog TV – Godot-bővítmény
+# Analog TV – Godot addon
 
-Analóg TV-adás hibáit szimuláló shaderlánc Godot 4-hez: hangyás kép, színvesztés, szellemkép, V-sync és H-sync vesztés, interferencia, színcsúszás, túlvezérlés és élesség. A lánc 360×270 képpontos képen dolgozik, 12 shaderlépésben, minden képkockában. Az eredmény egy textúra, amely bármilyen anyagon, felületen vagy 3D-s képernyőn megjeleníthető.
+A shader chain for Godot 4 that simulates the faults of an analog TV broadcast: snow, colour loss, ghosting, V-sync and H-sync loss, interference, chroma shift, overload and sharpness. The chain works on a 360×270 picture in 12 shader stages, every frame. The result is a texture that can be shown on any material, surface or 3D screen.
 
-A vezérlés GDScriptben készült, így a bővítmény .NET nélküli projektben is működik. .NET-es projektekhez egy vékony C#-os burkoló is tartozik.
+The control code is GDScript, so the addon works in projects without .NET. A thin C# wrapper is included for .NET projects.
 
-## Követelmények
+## Requirements
 
-- Godot 4. A bővítmény Godot 4.8-on, Forward+ renderelővel ellenőrzött.
-- A C#-os burkolóhoz a Godot .NET-változata. GDScript-projektben a `csharp/` mappa törölhető.
+- Godot 4. The addon has been checked with Godot 4.8 and the Forward+ renderer.
+- For the C# wrapper, the .NET edition of Godot. In a GDScript project the `csharp/` folder can be deleted.
 
-## Telepítés
+## Installation
 
-1. Az `addons/analog_tv` mappa másolása a célprojekt `addons/` mappájába.
-2. A projekt megnyitása a szerkesztőben, hogy a Godot regisztrálja az osztályokat (`AnalogTV`, `AnalogTVDisplay`, `AnalogTVSettings`).
+1. Copy the `addons/analog_tv` folder into the target project's `addons/` folder.
+2. Open the project in the editor so that Godot registers the classes (`AnalogTV`, `AnalogTVDisplay`, `AnalogTVSettings`).
 
-Bővítményt engedélyezni nem kell: az osztályok a másolás után azonnal elérhetők, a „Create New Node” ablakban is.
+There is no plugin to enable: the classes are available right after copying, in the "Create New Node" dialog too.
 
-## Fájlok
+## Files
 
-| Fájl | Szerep |
+| File | Role |
 | --- | --- |
-| `analog_tv.gd` | `AnalogTV` csomópont: a lánc felépítése és képkockánkénti vezérlése |
-| `analog_tv_display.gd` | `AnalogTVDisplay`: teljes képernyős (vagy tetszőleges méretű) mód egy SubViewport tartalmára |
-| `analog_tv_settings.gd` | `AnalogTVSettings` erőforrás: a kilenc hibaerősség, .tres előbeállításként menthető |
-| `shaders/*.gdshader` | A lánc lépései és a `crt_screen.gdshader` képernyőanyag |
-| `shaders/*.gdshaderinc` | Közös shaderfüggvények |
-| `csharp/AnalogTv.cs` | Típusos C#-os burkoló az `AnalogTV` csomóponthoz |
+| `analog_tv.gd` | `AnalogTV` node: builds the chain and drives it every frame |
+| `analog_tv_display.gd` | `AnalogTVDisplay`: full-screen (or any size) mode for the contents of a SubViewport |
+| `analog_tv_settings.gd` | `AnalogTVSettings` resource: the nine fault strengths, savable as a .tres preset |
+| `shaders/*.gdshader` | The chain's stages and the `crt_screen.gdshader` screen material |
+| `shaders/*.gdshaderinc` | Shared shader functions |
+| `csharp/AnalogTv.cs` | Typed C# wrapper for the `AnalogTV` node |
 
-## Használati módok
+## Ways to use it
 
-### Textúraszűrő
+### Texture filter
 
-Az `AnalogTV` csomópont bemenetként egy textúrát kap, és a zavart képet textúraként adja vissza. A bemenet lehet bármilyen `Texture2D`, például egy másik viewport textúrája vagy egy videó képe.
+The `AnalogTV` node takes a texture as input and returns the disturbed picture as a texture. The input can be any `Texture2D`, such as another viewport's texture or a video's picture.
 
 ```gdscript
 var tv := AnalogTV.new()
@@ -41,23 +41,23 @@ add_child(tv)
 $TextureRect.texture = tv.get_output_texture()
 ```
 
-A `keep_aspect` (alapértelmezés: be) fekete sávokkal tartja a bemenet oldalarányát, kikapcsolva a kép 4:3-ra nyúlik. Bemeneti textúra helyett 2D-s csomópontok is rajzolhatók közvetlenül a lánc elejére: ami a `source_viewport` gyermeke, az lesz a kép. A `get_source_texture()` a zavar nélküli bemenetet adja, összehasonlításhoz.
+`keep_aspect` (on by default) keeps the input's aspect ratio with black bars; off, the picture is stretched to 4:3. Instead of an input texture, 2D nodes can draw straight into the start of the chain: whatever is a child of `source_viewport` becomes the picture. `get_source_texture()` returns the undisturbed input, for comparison.
 
-### Teljes képernyős effekt
+### Full-screen effect
 
-Az `AnalogTVDisplay` egy `SubViewportContainer`, és ugyanúgy használható: alá egy `SubViewport` kerül, abba a játék jelenete. A csomópont a SubViewport képét a láncon átvezetve jeleníti meg. Teljes képernyős effekthez a „Full Rect” horgonyzás kell.
+`AnalogTVDisplay` is a `SubViewportContainer` and is used the same way: a `SubViewport` goes under it, with the game scene inside. The node shows the SubViewport's picture through the chain. For a full-screen effect, use the "Full Rect" anchor preset.
 
 ```
 AnalogTVDisplay   (Full Rect)
 └── SubViewport
-    └── Game      (a játék jelenete)
+    └── Game      (the game scene)
 ```
 
-A beállítások az ellenőrben (Inspector) a `settings` erőforráson módosíthatók. Az egér- és érintésesemények a SubViewportba jutnak. A lánc kimenete pontosan ugyanarra a téglalapra kerül vissza, ezért a kattintások ott érkeznek, ahol a kép látszik. A játék teljes felbontásban renderelődik, majd 360×270-re kicsinyítve megy át a láncon; a `stretch_shrink` tulajdonsággal a renderelés felbontása csökkenthető.
+The settings can be changed in the Inspector, on the `settings` resource. Mouse and touch events reach the SubViewport: the chain's output is drawn back over exactly the same rectangle, so clicks land where the picture shows. The game renders at full resolution and is scaled down to 360×270 on its way through the chain; the `stretch_shrink` property lowers the rendering resolution.
 
-### CRT-képernyőanyag
+### CRT screen material
 
-A `crt_screen.gdshader` egy fénynek nem kitett (unshaded) térbeli anyag, halvány pásztasorokkal és sötétebb szélekkel. A legegyszerűbb használat az `AnalogTV` `screens` listája: az ide felvett háló a `_ready()` során megkapja az anyagot a lánc kimenetével.
+`crt_screen.gdshader` is an unshaded spatial material with faint scan lines and a darker rim. The simplest way to use it is the `screens` list of `AnalogTV`: a mesh added there gets the material with the chain's output in `_ready()`.
 
 ```gdscript
 var tv := AnalogTV.new()
@@ -66,38 +66,38 @@ tv.screens.append($TV/Screen)
 add_child(tv)
 ```
 
-Ha a hálónak már van `ShaderMaterial` felülírása (`material_override`), az `AnalogTV` csak a `picture` paraméterét állítja be. Így az anyag a szerkesztőben is beállítható:
+If the mesh already has a `ShaderMaterial` override (`material_override`), `AnalogTV` only sets its `picture` parameter. This way the material can also be set up in the editor:
 
-| Paraméter | Jelentés |
+| Parameter | Meaning |
 | --- | --- |
-| `picture` | A megjelenítendő kép; a `screens` lista ezt tölti ki |
-| `uv_source` | `Mesh UV`: a háló UV-koordinátái; `Local XZ`: a háló helyi x és z koordinátája, ha a háló UV-je egy textúraatlaszba mutat |
-| `x_range`, `z_range` | `Local XZ` módban a háló kiterjedése (AABB) x és z irányban |
-| `screen_aspect` | A képernyő szélesség/magasság aránya; 4:3 felett a kép oldalt levágódik, mint a túlpásztázásnál |
-| `flip_x`, `flip_y` | Tükrözés, ha a kép fordítva jelenik meg |
-| `brightness` | Fényerő-szorzó |
+| `picture` | The picture to show; the `screens` list fills it in |
+| `uv_source` | `Mesh UV`: the mesh's UV coordinates; `Local XZ`: the mesh's local x and z, for a mesh whose UVs point into a texture atlas |
+| `x_range`, `z_range` | In `Local XZ` mode, the mesh's extent (AABB) along x and z |
+| `screen_aspect` | The screen's width/height ratio; above 4:3 the picture is cropped at the sides, as with overscan |
+| `flip_x`, `flip_y` | Mirroring, if the picture shows the wrong way round |
+| `brightness` | Brightness multiplier |
 
-## Beállítások
+## Settings
 
-Az `AnalogTVSettings` erőforrás kilenc értéke 0 és 1 között van. A lánc minden képkockában kiolvassa őket, ezért a változás azonnal látszik, animálható is. Egy erőforrás több tévé között megosztható, vagy .tres fájlként előbeállításnak menthető. A `reset()` visszaállítja az alapértékeket.
+The nine values of the `AnalogTVSettings` resource range from 0 to 1. The chain reads them every frame, so changes show at once and can be animated. One resource can be shared between several TVs, or saved as a .tres file for a preset. `reset()` restores the defaults.
 
-| Azonosító | Zavar | Alapérték |
+| Id | Fault | Default |
 | --- | --- | --- |
-| `snow` | Hangyás kép; a szinkront is gyengíti | 0,11 |
-| `sat` | Színvesztés; 0,35 felett a színölő villog | 0 |
-| `ghost` | Szellemkép | 0,11 |
-| `vroll` | V-sync vesztés: gördülő kép, látható mezőkioltás | 0 |
-| `hsync` | H-sync vesztés: soronként elcsúszó kép | 0 |
-| `intf` | Interferencia: halszálkaminta, fényerőhullám, szikrák | 0,05 |
-| `chroma` | Színcsúszás | 0,05 |
-| `inv` | Túlvezérlés, majd negatív kép | 0 |
-| `sharp` | Élesség: 0,5 semleges, alatta lágyabb, felette élkiemelt | 0,04 |
+| `snow` | Snow; it also weakens sync | 0.11 |
+| `sat` | Colour loss; above 0.35 the colour killer chatters | 0 |
+| `ghost` | Ghosting | 0.11 |
+| `vroll` | V-sync loss: rolling picture, visible field blanking | 0 |
+| `hsync` | H-sync loss: picture tearing line by line | 0 |
+| `intf` | Interference: herringbone pattern, brightness wave, sparks | 0.05 |
+| `chroma` | Chroma shift | 0.05 |
+| `inv` | Overload, then a negative picture | 0 |
+| `sharp` | Sharpness: 0.5 is neutral, softer below, edge-peaked above | 0.04 |
 
-A `playing = false` megállítja a képet, a zajt és a gördülést.
+`playing = false` freezes the picture, the noise and the rolling.
 
 ## C#
 
-A `csharp/AnalogTv.cs` létrehozza a GDScript-csomópontot, és típusos tulajdonságokat ad hozzá:
+`csharp/AnalogTv.cs` creates the GDScript node and adds typed properties:
 
 ```csharp
 using AnalogTvAddon;
@@ -108,10 +108,10 @@ tv["snow"] = 0.4f;
 GetNode<TextureRect>("Screen").Texture = tv.Output;
 ```
 
-További tagok: `Ids`, `Defaults`, `Settings`, `Playing`, `KeepAspect`, `SourceViewport`, `Source`, `ResetToDefaults()`. Az `AnalogTVDisplay` .NET-es projektben is a jelenetfában, a szerkesztőből használható; ehhez nincs külön burkoló.
+Other members: `Ids`, `Defaults`, `Settings`, `Playing`, `KeepAspect`, `SourceViewport`, `Source`, `ResetToDefaults()`. `AnalogTVDisplay` works in .NET projects the same way, in the scene tree from the editor; it has no wrapper of its own.
 
-## Korlátok
+## Limitations
 
-- A felbontás rögzített 360×270, mert a zavarok képpontban megadott méretei erre vannak hangolva. A `WIDTH` és `HEIGHT` értéke az `analog_tv.gd`, a `shaders/common.gdshaderinc` és a `csharp/AnalogTv.cs` fájlban is szerepel.
-- Egy `AnalogTV` 13 SubViewportot használ. A RetroTV teljes képkockaideje a fejlesztői gépen kb. 6 ms, 50%-os H-sync mellett kb. 9 ms.
-- A Mobile és a Compatibility (OpenGL) renderelővel a bővítmény nincs kipróbálva.
+- The resolution is fixed at 360×270, because the faults' sizes, given in pixels, are tuned to it. `WIDTH` and `HEIGHT` also appear in `analog_tv.gd`, `shaders/common.gdshaderinc` and `csharp/AnalogTv.cs`.
+- One `AnalogTV` uses 13 SubViewports. RetroTV's whole frame time on the development machine is about 6 ms, and about 9 ms with H-sync at 50%.
+- The addon has not been tried with the Mobile and Compatibility (OpenGL) renderers.
