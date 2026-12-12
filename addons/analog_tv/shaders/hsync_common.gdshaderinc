@@ -14,11 +14,19 @@ int wrap(int u) {
 	return ((u % P) + P) % P;
 }
 
-// Level along the line: picture luma, or the blanking interval whose porches (16+90s) and sync tip (-40+150s)
-// rise above black as s grows.
+// Encoded channel: the blanking is raised by at least enc_lift of the way to white, and a white stripe cuts each sync
+// pulse in two: a short tip (5 columns), white (13), then a long tip (12).
+uniform bool enc = false;
+uniform float enc_lift = 0.3;  // how far: 0.3, or 0.6 while the video is negative
+
+// Level along the line: picture luma, or the blanking interval, which rises as a whole as s grows, from black up to
+// white at s = 1, the sync tip 56 below the porches all the way.
 float line_lum(sampler2D t, int u, int y, float s) {
 	u = wrap(u);
 	if (u < W) return luma(px(t, u, y));
+	float lift = 219.0 * (enc ? max(s, enc_lift) : s);
 	int q = u - S0;
-	return q >= 0 && q < SW ? -40.0 + 150.0 * s : 16.0 + 90.0 * s;
+	if (q < 0 || q >= SW) return 16.0 + lift;
+	if (enc && q >= 5 && q < 18) return 235.0;
+	return -40.0 + lift;
 }

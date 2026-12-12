@@ -13,6 +13,10 @@ void fragment() {
 	ivec2 p = pix(UV, ivec2(P, H));
 	if (!on) {
 		COLOR = vec4(0.0, 0.0, 0.0, 1.0);
+	} else if (enc && wrap(p.x) >= W - 2) {
+		// Encoded channel: the split sync pulses never get through the slicer, so it can never lock to them; only the
+		// picture's dark parts pull the line oscillator.
+		COLOR = put24(clamp(int(round((16.0 + 219.0 * max(s, enc_lift) + 64.0) * 128.0)), 0, 65535));
 	} else {
 		float v = (line_lum(src, p.x, p.y, s) + line_lum(src, p.x + 1, p.y, s) + line_lum(src, p.x + 2, p.y, s)) / 3.0;
 		COLOR = put24(clamp(int(round((v + 64.0) * 128.0)), 0, 65535));

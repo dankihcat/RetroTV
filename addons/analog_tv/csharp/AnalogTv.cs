@@ -9,7 +9,7 @@ namespace AnalogTvAddon;
 public sealed class AnalogTv
 {
 	public const int Width = 360, Height = 270;  // as WIDTH and HEIGHT in analog_tv.gd and the shaders
-	const string Dir = "res://addons/analog_tv/";
+	internal const string Dir = "res://addons/analog_tv/";
 
 	static readonly Godot.Collections.Dictionary SettingsConstants =
 		GD.Load<Script>(Dir + "analog_tv_settings.gd").GetScriptConstantMap();

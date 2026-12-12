@@ -8,12 +8,15 @@ uniform sampler2D src : filter_nearest;
 uniform float s = 0.0;
 uniform int seed = 0;
 uniform bool on = false;
+// Above 1 the result is stretched around mid-grey, snow or not: the hard, contrasty picture of a set whose AGC has
+// lost the signal.
+uniform float contrast = 1.0;
 
 void fragment() {
 	ivec2 p = pix(UV, ivec2(W, H));
 	vec3 c = px(src, p.x, p.y);
 	if (!on) {
-		COLOR = outc(c);
+		COLOR = outc(128.0 + (c - 128.0) * contrast);
 	} else {
 		// The web version runs n = .55n + 115·random along the line from n = 128; the terms older than
 		// 16 samples weigh under .55^16 ≈ 7e-5 and are dropped.
@@ -24,6 +27,7 @@ void fragment() {
 			w *= 0.55;
 		}
 		float a = 0.8 * s, sat = max(0.0, 1.0 - s * 1.3), Y = luma(c);
-		COLOR = outc((Y + (c - Y) * sat) * (1.0 - a) + n * a * 1.05);
+		vec3 o = (Y + (c - Y) * sat) * (1.0 - a) + n * a * 1.05;
+		COLOR = outc(128.0 + (o - 128.0) * contrast);
 	}
 }

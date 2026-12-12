@@ -31,7 +31,8 @@ void fragment() {
 		COLOR = vec4(0.0, 0.0, 0.0, 1.0);
 	} else {
 		int last = p.y == 0 ? p.x : H / 2 + TS / 2 - 1;
-		float R = 60.0 + 40.0 * s, dr = 0.8 * s;
+		// Encoded, with no sync to lock to, the oscillator runs at its own, slightly wrong frequency.
+		float R = 60.0 + 40.0 * s, dr = enc ? max(0.8 * s, 0.8) : 0.8 * s;
 		float ph = float(S0), fq = 0.0, o = 0.0, hs0 = 0.0, sp = 0.0;
 		int line_start = 0;
 		for (int y = 0; y <= last; y++) {
@@ -54,7 +55,11 @@ void fragment() {
 			int u0 = int(jsround(ph)) + BL - FP;
 			float lk = 0.0;
 			for (int q = 0; q < BP; q++) lk += line_lum(src, u0 - BP + q, y, s);
-			o += (0.7 * (lk / float(BP) - 16.0) - o) * 0.2;
+			// The clamp pulls the porch level it finds down towards black. Off the porch, on picture, the less stable
+			// the sync the harder and faster it swings: the black level jumps from line to line.
+			float porch = 16.0 + 219.0 * (enc ? max(s, enc_lift) : s), inst = enc ? 1.0 : s;
+			float swing = (0.7 + 1.3 * inst) * (lk / float(BP) - porch);
+			o += (0.7 * (porch - 16.0) + swing - o) * (0.2 + 0.3 * inst);
 			int jt = 0;
 			if (jn > 0.0) {
 				if (rnd(seed, y, 1) < 0.012 * jn) sp = (rnd(seed, y, 2) < 0.5 ? -1.0 : 1.0) * (6.0 + 8.0 * rnd(seed, y, 3)) * jn;

@@ -51,18 +51,32 @@ float vbi(int x, int y, float L, float vb, float tip) {
 	return vb;
 }
 
+// Row of the rolled field shown on screen line y: a picture line, or (>= H) a line of the blanking interval.
+int field_row(int y) {
+	return (clamp(y, 0, H - 1) + off) % (H + GAP);
+}
+
+// Screen line y at column x. The blanking interval shows at its own level, raised as a whole, up to white at s = 1,
+// and softened sideways like the line blanking; the black level's swing bo moves it with the picture.
+vec3 line_at(int x, int y, float bo) {
+	int sy = field_row(y);
+	if (sy < H) return px(src, x, sy) - bo;
+	float L = (float(sy - H) + 0.5) * 25.0 / float(GAP), v = 0.0;
+	for (int k = -2; k <= 2; k++) v += float(3 - abs(k)) * vbi(clamp(x + k, 0, W - 1), clamp(y, 0, H - 1), L, 16.0, -40.0);
+	return vec3(v / 9.0 + 219.0 * s - bo);
+}
+
 void fragment() {
 	ivec2 p = pix(UV, ivec2(W, H));
 	if (!on) {
 		COLOR = outc(px(src, p.x, p.y));
 	} else {
-		float bo = texture(black, vec2(0.5)).r * 192.0 - 16.0;
-		int sy = (p.y + off) % (H + GAP);
-		if (sy >= H) {
-			float L = (float(sy - H) + 0.5) * 25.0 / float(GAP);
-			COLOR = outc(vec3(vbi(p.x, p.y, L, 16.0 + 90.0 * s, -40.0 + 150.0 * s) - bo));
-		} else {
-			COLOR = outc(px(src, p.x, sy) - bo);
-		}
+		float bo = texture(black, vec2(0.5)).r * 320.0 - 64.0;
+		bool gap = field_row(p.y) >= H;
+		vec3 c = line_at(p.x, p.y, bo);
+		// Where the picture meets the blanking interval, the edge is softened over the lines on either side.
+		if ((field_row(p.y - 1) >= H) != gap || (field_row(p.y + 1) >= H) != gap)
+			c = 0.25 * line_at(p.x, p.y - 1, bo) + 0.5 * c + 0.25 * line_at(p.x, p.y + 1, bo);
+		COLOR = outc(c);
 	}
 }

@@ -1,6 +1,6 @@
 # RetroTV
 
-A Godot 4.8 (.NET) project: a 3D model of an old TV set in a room, with a simulation of analog TV signal faults on its screen. The effects are a shader port of the combined TV on the danki.hu/tv-mixer page: snow, colour loss, ghosting, V-sync and H-sync loss, interference, chroma shift, inversion and sharpness.
+A Godot 4.8 (.NET) project: a 3D model of an old TV set in a room, with a simulation of analog TV signal faults on its screen. The effects are a shader port of the combined TV on the danki.hu/tv-mixer page: snow, colour loss, ghosting, V-sync and H-sync loss, interference, chroma shift, inversion and sharpness. On top of those, fine tuning (mistuning) exists only here, and the set has sound: the programme, reception noise, a buzz made from the picture, and the line whistle.
 
 ## Requirements
 
@@ -18,9 +18,10 @@ A Godot 4.8 (.NET) project: a 3D model of an old TV set in a room, with a simula
 |---|---|
 | Source | The test card or one of the videos in the `videos` folder |
 | Pause / Play | Freezes the picture and the noise |
-| Clean signal | The undisturbed source picture |
+| Clean signal | The undisturbed source picture and sound |
 | Sliders | The strength of each fault; "All to defaults" restores the default values |
-| Volume | The video's volume |
+| Volume | The set's volume knob: the programme sound and the reception noise from the speaker |
+| Whistle | The level of the chassis' 15 625 Hz line whistle |
 | Right mouse button + drag | Look around |
 | Mouse wheel | Zoom in and out |
 | H | Hide the control panel |
@@ -28,8 +29,8 @@ A Godot 4.8 (.NET) project: a 3D model of an old TV set in a room, with a simula
 
 ## Structure
 
-- `addons/analog_tv/` – the signal chain as a self-contained Godot addon that can be copied into other projects; see [addons/analog_tv/README.md](addons/analog_tv/README.md). `analog_tv.gd` builds a series of 360×270 SubViewports, each running one shader on the previous stage's picture. The order: ghosting, sharpness, chroma shift, H-sync (in three passes), V-sync, inversion, interference, snow, saturation. The per-frame random and stateful values (colour killer, roll phase, interference sparks) advance at 30 frames per second, like the web version. The shaders are in the `shaders/` subfolder, the C# wrapper (`AnalogTv`) in `csharp/`.
-- `scripts/Main.cs` – the room, the model, the camera and the control panel. It uses the chain through the `AnalogTv` wrapper. Of the model's screen planes it keeps only the empty one visible and puts the chain's output on it with the `crt_screen.gdshader` material in `Local XZ` mode.
+- `addons/analog_tv/` – the signal chain as a self-contained Godot addon that can be copied into other projects; see [addons/analog_tv/README.md](addons/analog_tv/README.md). `analog_tv.gd` builds a series of 360×270 SubViewports, each running one shader on the previous stage's picture. The order: ghosting, sharpness, chroma shift, inversion, H-sync (in three passes), V-sync, interference, snow, saturation. The per-frame random and stateful values (colour killer, roll phase, interference sparks) advance at 30 frames per second, like the web version. The shaders are in the `shaders/` subfolder, the C# wrapper (`AnalogTv`) in `csharp/`.
+- `scripts/Main.cs` – the room, the model, the camera and the control panel. It uses the chain through the `AnalogTv` wrapper, and the set's sound (hiss, buzz, clicks, line whistle; see the addon's README) through `AnalogTvAudio`. Of the model's screen planes it keeps only the empty one visible and puts the chain's output on it with the `crt_screen.gdshader` material in `Local XZ` mode.
 - `scripts/TestCard.cs` – the web version's test card.
 
 The line-by-line state of H-sync (flywheel, black-level clamp, colour reference) is computed in the `sync_state` stage: one fragment runs per line, and each one works through from line 0 to its own line. This way it needs no compute shader and works with any renderer.
@@ -55,7 +56,7 @@ Godot_v4.8-stable_mono_win64_console.exe --path . -- --source=0 --set=hsync:30,s
 | Option | Meaning |
 |---|---|
 | `--source=<n>` | Source index (0 = test card) |
-| `--set=id:value,...` | Slider values in percent (ids: snow, sat, ghost, vroll, hsync, intf, chroma, inv, sharp) |
+| `--set=id:value,...` | Slider values in percent (ids: snow, sat, ghost, vroll, hsync, intf, chroma, inv, sharp, tune, enc); `inv` and `enc` are switches: 0 off, 100 on |
 | `--zoom=<factor>` | Zoom in |
 | `--hide-panel` | Hide the panel |
 | `--shot=<file.png>` | Save a screenshot and the chain's 360×270 picture (`<file>_picture.png`), print the average frame time, then quit |

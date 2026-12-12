@@ -13,6 +13,16 @@ const WIDTH := 360
 const HEIGHT := 270
 const _PERIOD := HEIGHT + 22  # rolling picture: the field plus its 25-line blanking interval (22 screen lines)
 const _SHADERS := "res://addons/analog_tv/shaders/"
+const _LINE_PERIOD := 443.0  # a whole line with its blanking, in picture columns (P in hsync_common.gdshaderinc)
+const _DRIFT_SPEED := 3600.0  # columns per second a free-running picture races sideways
+const _ROLL_SPEED := 180.0  # lines per second the picture rolls while the field oscillator is off its sync
+const _ENCODED_LIFT := 0.3  # encoded channel: how far the blanking is raised towards white
+const _ENCODED_LIFT_NEGATIVE := 0.6  # the same while the video is negative
+
+## Interference sparks appeared in the picture, each with a size of 0-1; AnalogTVAudio clicks with them.
+signal sparked(sizes: PackedFloat32Array)
+## The picture jumped off its field sync (far out of tune); size is 0-1, how far it jumped.
+signal jumped(size: float)
 
 var _input := TextureRect.new()  # before the exports: their setters use it
 
@@ -40,16 +50,33 @@ var source_viewport: SubViewport:
 	get:
 		return _vp.source
 
+## How unsteady line sync is, 0-1: H-sync loss plus what snow, interference and mistuning add to it. The line
+## oscillator, and with it AnalogTVAudio's whistle, drifts by this much.
+var line_instability := 0.0
+
 var _vp := {}
 var _mat := {}
 var _rng := RandomNumberGenerator.new()
 var _bars := PackedVector4Array()
 var _acc := 0.0
 var _t := 0.0
-var _roll_phase := 0.0
+var _roll_phase := 0.0  # lines the field has rolled off its sync
+var _v_locked := true  # the field oscillator is locked to the field sync
+var _v_bounce := 0.0  # lines the locked field bounces off its sync
+var _enc_inverted := false  # encoded channel: the scrambler has flipped the video to negative
+var _enc_flip_in := 25.0  # seconds until it flips again
+var _enc_scroll := 0  # encoded channel: lines the front porch dashes have run down (0-4)
 var _killer_on := false
 var _roll_seen := false
 var _seed := 0
+var _drift := 0.0
+var _jump := 0.0  # lines the picture has jumped off its field sync
+var _burst_lost := false  # tuned high: the colour killer has cut the colour for now
+var _jump_left := 0  # frames until it snaps back
+var _jump_step := 0.0  # lines it rolls on each frame meanwhile
+var _ticks := 0
+var _slips := PackedFloat32Array()  # line_slips() of the current tick
+var _slips_tick := -1
 
 
 func _init() -> void:
@@ -68,31 +95,32 @@ func _init() -> void:
 	source.add_child(_input)
 
 	var vp := source
-	for stage in ["ghost", "sharpness", "chroma"]:
+	for stage in ["ghost", "sharpness", "chroma", "inversion"]:
 		vp = _wrap(vp, stage)
 	vp = _wrap(vp, "sync_smooth", Vector2i(WIDTH + 83, HEIGHT))
 	vp = _wrap(vp, "sync_state", Vector2i(HEIGHT, 2))
 	vp = _wrap(vp, "hsync")
 	vp = _wrap(vp, "vroll_black", Vector2i(1, 1))
 	_vp.vroll_black.render_target_clear_mode = SubViewport.CLEAR_MODE_NEVER
-	for stage in ["vroll", "inversion", "interference", "snow", "saturation"]:
+	for stage in ["vroll", "interference", "snow", "saturation"]:
 		vp = _wrap(vp, stage)
 	add_child(vp)
 
-	# Inputs: each stage reads the one before; the H-sync passes all read the chroma stage's picture.
+	# Inputs: each stage reads the one before; the H-sync passes all read the inversion stage's picture. Inversion
+	# comes before them, so it overloads the active video only, never the blanking they add.
 	_src("ghost", "source")
 	_src("sharpness", "ghost")
 	_src("chroma", "sharpness")
-	_src("sync_smooth", "chroma")
-	_src("sync_state", "chroma")
+	_src("inversion", "chroma")
+	_src("sync_smooth", "inversion")
+	_src("sync_state", "inversion")
 	_mat.sync_state.set_shader_parameter("smooth_lum", _vp.sync_smooth.get_texture())
-	_src("hsync", "chroma")
+	_src("hsync", "inversion")
 	_mat.hsync.set_shader_parameter("state", _vp.sync_state.get_texture())
 	_src("vroll_black", "hsync")
 	_src("vroll", "hsync")
 	_mat.vroll.set_shader_parameter("black", _vp.vroll_black.get_texture())
-	_src("inversion", "vroll")
-	_src("interference", "inversion")
+	_src("interference", "vroll")
 	_src("snow", "interference")
 	_src("saturation", "snow")
 
@@ -118,6 +146,30 @@ func get_output_texture() -> ViewportTexture:
 ## The undisturbed picture, as it enters the chain.
 func get_source_texture() -> ViewportTexture:
 	return _vp.source.get_texture()
+
+
+## The H-sync distortion line by line, as the screen shows it: for each pair of neighbouring lines, how many
+## columns longer than a true line (443 columns with its blanking) the line oscillator took over it. Empty while
+## the line sync holds. Reads the sync state back from the GPU once per picture update (30 a second).
+func line_slips() -> PackedFloat32Array:
+	if _slips_tick == _ticks:
+		return _slips
+	_slips_tick = _ticks
+	var out := PackedFloat32Array()
+	_slips = out
+	if not _mat.hsync.get_shader_parameter("on"):
+		return out
+	var image: Image = _vp.sync_state.get_texture().get_image()
+	var slip: int = _mat.hsync.get_shader_parameter("slip")
+	out.resize(HEIGHT - 1)
+	var prev := 0
+	for y in HEIGHT:
+		var c: Color = image.get_pixel(y, 0)
+		var start := (roundi(c.r * 255.0) | (roundi(c.g * 255.0) << 8)) & 511
+		if y > 0:
+			out[y - 1] = wrapf(start - prev, -_LINE_PERIOD / 2.0, _LINE_PERIOD / 2.0) - slip
+		prev = start
+	return out
 
 
 func _new_viewport(size: Vector2i) -> SubViewport:
@@ -164,33 +216,126 @@ func _tick(frame_dt: float) -> void:
 	var s := settings
 	var dt := frame_dt if playing else 0.0
 	_t += dt
+	_ticks += 1
 	if playing:
 		_seed += 1
 
+	# Fine tuning works through the existing stages; 0.48-0.52 is tuned. Tuned low, the chroma and sound carriers slide
+	# out of the passband's top: colour and detail go and the signal sinks into snow. Tuned high, the vision carrier
+	# slides down the Nyquist slope and the high video frequencies win: the picture sharpens and the colour swells,
+	# then the colour drops out at once, the peaking runs away into vertical contour lines over zigzag interference,
+	# sync weakens, and from there on only the zigzag changes: it swells and hardens up to the end.
+	var lo := s.detuning().x
+	var hi := s.detuning().y
+	var snow := _add(s.snow, pow(lo, 1.5))
+	# The picture's own course on the high side runs ahead: what the detuning alone would show at a tune of 0.80 it
+	# shows at 0.62 (hi 0.208 -> 0.583), and the rest of it is done by 0.90 (hi 0.79). Between 0.91 and 0.93
+	# (hi 0.8125-0.854) the signal goes in a short rush and the picture turns to nothing but snow.
+	var hp := hi * (0.583 / 0.208) if hi < 0.208 else minf(1.0, 0.583 + (hi - 0.208) * (0.417 / 0.582))
+	var grow := smoothstep(0.777, 1.0, hp)  # tuned high, from 0.75 on, the zigzag swelling and hardening
+	var gone := smoothstep(0.8125, 0.854, hi)
 	_strength("ghost", s.ghost)
-	_mat.sharpness.set_shader_parameter("k", s.sharp)
-	_strength("chroma", s.chroma)
+	_mat.sharpness.set_shader_parameter("k", lerpf(s.sharp, 0.0, 0.8 * lo)
+			+ (1.0 - s.sharp) * smoothstep(0.0, 0.5, hp) + 2.0 * smoothstep(0.5, 0.8, hp))
+	_mat.sharpness.set_shader_parameter("contour", smoothstep(0.55, 0.8, hp))
+	_mat.sharpness.set_shader_parameter("t", _seed / 30.0)
+	_mat.sharpness.set_shader_parameter("grow", grow)
+	_strength("chroma", _add(s.chroma, 0.3 * lo))
 
-	var hs := minf(1.0, s.hsync + 0.4 * s.snow + 0.1 * s.intf)
+	var hs := minf(1.0, s.hsync + 0.4 * snow + 0.1 * s.intf + 0.3 * smoothstep(0.6, 0.8, hp))
+	line_instability = hs
 	_strength("sync_smooth", hs)
 	_strength("sync_state", hs)
-	_mat.sync_state.set_shader_parameter("jn", s.snow)
+	_mat.sync_state.set_shader_parameter("jn", snow)
 	_mat.sync_state.set_shader_parameter("seed", _seed)
 	_strength("hsync", hs)
+	# Far out of tune on the low side, with the picture nearly lost in snow, the line oscillator runs free: the
+	# picture leans by a column a line and races to the right.
+	var lost := smoothstep(0.75, 0.9, lo)  # how far gone into free-running snow
+	var free_run := lo > 0.75
+	if free_run:
+		line_instability = 1.0
+	if free_run and playing:
+		_drift = fmod(_drift + dt * _DRIFT_SPEED, _LINE_PERIOD)
+	# Encoded channel: the raised blanking and the split sync pulses (hsync_common.gdshaderinc) leave the set's line
+	# sync at the mercy of the picture.
+	var enc := s.encoded()
+	if enc:
+		line_instability = maxf(line_instability, 0.65)
+	# Encoded channel: every 20-30 s the scrambler flips the video between normal and negative.
+	if not enc:
+		_enc_inverted = false
+		_enc_flip_in = _rng.randf_range(20.0, 30.0)
+	elif playing:
+		_enc_flip_in -= dt
+		if _enc_flip_in <= 0.0:
+			_enc_inverted = not _enc_inverted
+			_enc_flip_in = _rng.randf_range(20.0, 30.0)
+	var negative := s.inverted() != _enc_inverted
+	_mat.inversion.set_shader_parameter("on", negative)
+	# The blanking is raised further while the video is negative.
+	var enc_lift := (_ENCODED_LIFT_NEGATIVE if negative else _ENCODED_LIFT) if enc else 0.0
+	for stage in ["sync_smooth", "sync_state", "hsync"]:
+		_mat[stage].set_shader_parameter("enc", enc)
+		_mat[stage].set_shader_parameter("enc_lift", enc_lift)
+	if enc and playing:
+		_enc_scroll = (_enc_scroll + 1) % 5
+	_mat.hsync.set_shader_parameter("enc_scroll", _enc_scroll)
+	_mat.sync_smooth.set_shader_parameter("on", hs > 0.0 or enc)
+	_mat.sync_state.set_shader_parameter("on", hs > 0.0 or enc)
+	_mat.hsync.set_shader_parameter("on", hs > 0.0 or free_run or enc)
+	_mat.hsync.set_shader_parameter("slip", 1 if free_run else 0)
+	_mat.hsync.set_shader_parameter("drift", _drift if free_run else 0.0)
 
-	var vr := s.vroll
-	if vr > 0.0:
-		_roll_phase = fmod(_roll_phase + dt * (80.0 * vr + 1720.0 * vr * vr * vr * vr), _PERIOD)
-	var off := floori(_roll_phase)
-	_mat.vroll_black.set_shader_parameter("s", vr)
+	# V-hold: vr is how unstable the field oscillator is. Locked, the picture bounces a little; now and then it slips
+	# off the field sync and jumps out, so the field blanking shows as a bar near the top or the bottom, and after a
+	# while it locks again, overshooting a little. The more unstable, the more often it slips and the longer it stays
+	# out; at 1 it never locks, jumping from place to place. With the line oscillator running free it rolls.
+	# An encoded channel unsettles the field sync a little too: the picture bounces and slips now and then.
+	var vr := _add(_add(s.vroll, (0.45 + 0.2 * lost) if free_run else 0.0), 0.2 if enc else 0.0)
+	var never_locks := vr >= 1.0 or free_run
+	if vr <= 0.0:
+		_v_locked = true
+		_roll_phase = 0.0
+		_v_bounce = 0.0
+	elif playing:
+		if _v_locked:
+			_v_bounce = lerpf(_v_bounce, _rng.randf_range(-3.0, 3.0) * vr, 0.5)
+			if never_locks or _rng.randf() < 3.0 * vr * vr * dt:
+				_v_locked = false
+				_roll_phase = _jump_out()
+		elif free_run:
+			_roll_phase = fmod(_roll_phase + dt * _ROLL_SPEED, _PERIOD)
+		elif not never_locks and _rng.randf() < 2.0 * (1.0 - vr) * dt:
+			_v_locked = true
+			_roll_phase = 0.0
+			_v_bounce = 10.0 * (1.0 if _rng.randf() < 0.5 else -1.0)
+		elif never_locks and _rng.randf() < 0.5 * dt:
+			_roll_phase = _jump_out()
+	# The field sync, a long pulse, holds out longer than the line sync; far out of tune it is missed now and then,
+	# the picture rolls off very fast for a few frames and snaps straight back when the set catches the pulse again.
+	if playing:
+		if _jump_left > 0:
+			_jump_left -= 1
+			_jump = _jump + _jump_step if _jump_left > 0 else 0.0
+		elif _rng.randf() < 1.2 * smoothstep(0.48, 0.75, maxf(lo, hi)) * dt:
+			_jump_step = _rng.randf_range(30.0, 55.0) * (1.0 if _rng.randf() < 0.5 else -1.0)
+			_jump = _jump_step
+			_jump_left = _rng.randi_range(2, 4)
+			jumped.emit(absf(_jump_step) * _jump_left / 220.0)
+	var rolling := vr > 0.0 or _jump != 0.0
+	var vs := vr if vr > 0.0 else (0.25 if _jump != 0.0 else 0.0)
+	var off := posmod(floori(_roll_phase + _v_bounce + _jump), _PERIOD)
+	var v_lift := maxf(vs, enc_lift)  # how far the field blanking is raised
+	_mat.vroll_black.set_shader_parameter("s", v_lift)
 	_mat.vroll_black.set_shader_parameter("off", off)
-	_mat.vroll_black.set_shader_parameter("ease", (minf(1.0, dt * 10.0) if _roll_seen else 1.0) if vr > 0.0 else 0.0)
-	_roll_seen = _roll_seen or vr > 0.0
-	_strength("vroll", vr)
+	_mat.vroll_black.set_shader_parameter("ease", (minf(1.0, dt * 10.0) if _roll_seen else 1.0) if rolling else 0.0)
+	_roll_seen = _roll_seen or rolling
+	_mat.vroll.set_shader_parameter("s", v_lift)
+	_mat.vroll.set_shader_parameter("on", rolling)
 	_mat.vroll.set_shader_parameter("off", off)
 	_mat.vroll.set_shader_parameter("seed", _seed)
 
-	_strength("inversion", s.inv)
 
 	var si := s.intf
 	_strength("interference", si)
@@ -198,17 +343,23 @@ func _tick(frame_dt: float) -> void:
 	_mat.interference.set_shader_parameter("seed", _seed)
 	if playing:
 		var nb := 1 + floori(_rng.randf() * 5.0 * si) if si > 0.0 and _rng.randf() < 0.6 * si else 0
+		var sizes := PackedFloat32Array()
 		for k in nb:
 			_bars[k] = Vector4(floorf(_rng.randf() * (HEIGHT - 2)), floorf(_rng.randf() * WIDTH),
 					8.0 + _rng.randf() * 60.0, 2.0 if _rng.randf() < 0.4 else 1.0)
+			sizes.append(_bars[k].z / 68.0 * _bars[k].w / 2.0)
 		_mat.interference.set_shader_parameter("bar_count", nb)
 		_mat.interference.set_shader_parameter("bars", _bars)
+		if nb > 0:
+			sparked.emit(sizes)
 
-	_strength("snow", s.snow)
+	# Past full strength the snow stage hides the picture entirely, as at the ends of the fine tuning.
+	_strength("snow", lerpf(lerpf(snow, 1.25, smoothstep(0.8, 1.0, lo)), 1.25, gone))
 	_mat.snow.set_shader_parameter("seed", _seed)
+	_mat.snow.set_shader_parameter("contrast", lerpf(1.0 + 1.6 * lost + 1.0 * grow, 2.6, gone))
 
 	# Colour killer: it holds colour or B/W for a few frames, then flips; above 35% this never stops.
-	var ss := s.sat
+	var ss := _add(s.sat, smoothstep(0.05, 0.5, lo))
 	var ks := 1.0
 	if ss > 0.0:
 		ks = 1.0 - ss * 1.05 + 0.12 * ss * sin(_t * 4.1) * sin(_t * 1.3)
@@ -221,7 +372,34 @@ func _tick(frame_dt: float) -> void:
 		else:
 			_killer_on = false
 		ks = clampf(ks, 0.0, 1.0)
+	# Tuned high the colour swells, up to 4x by a tune of 0.72 (hp 0.7325). Between 0.72 and 0.76 (hp 0.792) the
+	# burst comes and goes: the colour killer chatters between the colour and B/W, B/W winning towards 0.76, and
+	# beyond that the colour is gone.
+	if hp > 0.792:
+		ks = 0.0
+	elif hp > 0.0:
+		ks *= 1.0 + 3.0 * smoothstep(0.0, 0.7325, hp)
+		if hp > 0.7325:
+			var f := (hp - 0.7325) / (0.792 - 0.7325)
+			if playing and _rng.randf() < ((0.3 * (1.0 - f) + 0.05) if _burst_lost else (0.1 + 0.3 * f)):
+				_burst_lost = not _burst_lost
+			if _burst_lost:
+				ks = 0.0
+		else:
+			_burst_lost = false
 	_mat.saturation.set_shader_parameter("k", ks)
+
+
+## Two causes of the same fault, each 0-1, combined so that neither alone exceeds 1.
+# V-hold slip: how far the field jumps off its sync, so the whole field blanking bar shows 3-58 lines from the top or
+# the bottom of the screen.
+func _jump_out() -> float:
+	var lines := _rng.randf_range(25.0, 80.0)
+	return lines if _rng.randf() < 0.5 else _PERIOD - lines
+
+
+func _add(a: float, b: float) -> float:
+	return a + b - a * b
 
 
 func _strength(stage: String, value: float) -> void:

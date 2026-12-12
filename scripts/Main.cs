@@ -12,11 +12,15 @@ public partial class Main : Node3D
 {
 	static readonly Dictionary<string, string> Names = new()
 	{
-		["snow"] = "Snow", ["sat"] = "Colour loss", ["ghost"] = "Ghosting", ["vroll"] = "V-sync loss", ["hsync"] = "H-sync loss",
+		["snow"] = "Snow", ["sat"] = "Colour loss", ["ghost"] = "Ghosting", ["vroll"] = "V-hold", ["hsync"] = "H-sync loss",
 		["intf"] = "Interference", ["chroma"] = "Chroma shift", ["inv"] = "Inversion", ["sharp"] = "Sharpness",
+		["tune"] = "Fine tuning", ["enc"] = "Encoded channel",
 	};
+	// The effects that are switches, and their check box texts.
+	static readonly Dictionary<string, string> Switches = new() { ["inv"] = "Negative", ["enc"] = "On" };
 
 	AnalogTv _tv;
+	AnalogTvAudio _audio;
 	VideoStreamPlayer _video;
 	TestCard _card;
 	ShaderMaterial _screen;
@@ -24,7 +28,7 @@ public partial class Main : Node3D
 	Control _panel;
 	Button _pause;
 	OptionButton _sourcePicker;
-	readonly Dictionary<string, HSlider> _sliders = new();
+	readonly Dictionary<string, Action<double>> _set = new();  // effect id -> sets its control, in percent
 	readonly List<string> _sources = new();
 
 	const int PanelWidth = 340;
@@ -42,6 +46,9 @@ public partial class Main : Node3D
 		_tv = new AnalogTv();
 		AddChild(_tv.Node);
 		BuildSource();
+		_audio = new AnalogTvAudio(_tv);
+		AddChild(_audio.Node);
+		_audio.Route(_video);
 		BuildTv();
 		BuildPanel();
 		UpdateCamera();
@@ -179,7 +186,11 @@ public partial class Main : Node3D
 		_pause = new Button { Text = "Pause" };
 		_pause.Pressed += TogglePause;
 		var clean = new Button { Text = "Clean signal", ToggleMode = true };
-		clean.Toggled += on => _screen.SetShaderParameter("picture", on ? _tv.Source : _tv.Output);
+		clean.Toggled += on =>
+		{
+			_screen.SetShaderParameter("picture", on ? _tv.Source : _tv.Output);
+			_audio.Clean = on;
+		};
 		buttons.AddChild(_pause);
 		buttons.AddChild(clean);
 		box.AddChild(buttons);
@@ -187,6 +198,15 @@ public partial class Main : Node3D
 
 		foreach (var id in AnalogTv.Ids)
 		{
+			if (Switches.TryGetValue(id, out var text))
+			{
+				var check = new CheckBox { Text = text };
+				check.Toggled += on => _tv[id] = on ? 1 : 0;
+				check.ButtonPressed = AnalogTv.Defaults[id] >= 0.5;
+				_set[id] = x => check.ButtonPressed = x >= 50;
+				box.AddChild(Row(Names[id], check));
+				continue;
+			}
 			var slider = new HSlider { MinValue = 0, MaxValue = 100, Step = 1, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
 			var value = new Label { CustomMinimumSize = new Vector2(44, 0), HorizontalAlignment = HorizontalAlignment.Right };
 			slider.ValueChanged += x =>
@@ -196,31 +216,39 @@ public partial class Main : Node3D
 			};
 			slider.Value = Math.Round(AnalogTv.Defaults[id] * 100);
 			value.Text = slider.Value + "%";
-			_sliders[id] = slider;
+			_set[id] = x => slider.Value = x;
 			box.AddChild(Row(Names[id], slider, value));
 		}
 		var reset = new Button { Text = "All to defaults" };
 		reset.Pressed += () =>
 		{
-			foreach (var id in AnalogTv.Ids) _sliders[id].Value = Math.Round(AnalogTv.Defaults[id] * 100);
+			foreach (var id in AnalogTv.Ids) _set[id](Math.Round(AnalogTv.Defaults[id] * 100));
 		};
 		box.AddChild(reset);
 		box.AddChild(new HSeparator());
 
-		var volume = new HSlider { MinValue = 0, MaxValue = 100, Step = 1, Value = 80, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-		var volumeLabel = new Label { Text = "80%", CustomMinimumSize = new Vector2(44, 0), HorizontalAlignment = HorizontalAlignment.Right };
-		volume.ValueChanged += x =>
-		{
-			_video.VolumeDb = x > 0 ? Mathf.LinearToDb((float)x / 100) : -80;
-			volumeLabel.Text = x + "%";
-		};
-		_video.VolumeDb = Mathf.LinearToDb(.8f);
-		box.AddChild(Row("Volume", volume, volumeLabel));
+		box.AddChild(Row("Volume", Percent(_audio.Volume, x => _audio.Volume = x)));
+		box.AddChild(Row("Whistle", Percent(_audio.Whistle, x => _audio.Whistle = x)));
 		box.AddChild(new Label
 		{
 			Text = "Right drag: look around · Wheel: zoom\nH: hide this panel · F11: full screen",
 			Modulate = new Color(1, 1, 1, .55f),
 		});
+	}
+
+	// A 0-100% slider and its value label, starting at value (0-1).
+	static Control[] Percent(float value, Action<float> changed)
+	{
+		var slider = new HSlider { MinValue = 0, MaxValue = 100, Step = 1, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+		var label = new Label { CustomMinimumSize = new Vector2(44, 0), HorizontalAlignment = HorizontalAlignment.Right };
+		slider.ValueChanged += x =>
+		{
+			changed((float)x / 100);
+			label.Text = x + "%";
+		};
+		slider.Value = Math.Round(value * 100);
+		label.Text = slider.Value + "%";
+		return new Control[] { slider, label };
 	}
 
 	static HBoxContainer Row(string name, params Control[] controls)
@@ -307,7 +335,7 @@ public partial class Main : Node3D
 					foreach (var pair in val.Split(',', StringSplitOptions.RemoveEmptyEntries))
 					{
 						var p = pair.Split(':');
-						if (_sliders.TryGetValue(p[0], out var s)) s.Value = double.Parse(p[1], System.Globalization.CultureInfo.InvariantCulture);
+						if (_set.TryGetValue(p[0], out var set)) set(double.Parse(p[1], System.Globalization.CultureInfo.InvariantCulture));
 					}
 					break;
 				case "--zoom": _dist /= float.Parse(val, System.Globalization.CultureInfo.InvariantCulture); UpdateCamera(); break;
