@@ -56,7 +56,7 @@ Godot_v4.8-stable_mono_win64_console.exe --path . -- --source=0 --set=hsync:30,s
 | Option | Meaning |
 |---|---|
 | `--source=<n>` | Source index (0 = test card) |
-| `--set=id:value,...` | Slider values in percent (ids: snow, sat, ghost, vroll, hsync, intf, chroma, inv, sharp, tune, enc); `inv` is a switch: 0 off, 100 on; `enc` takes the encoding's index: 0 off, 1 UPC, 2 Discret 11, 3 Syster, 4 Videocrypt |
+| `--set=id:value,...` | Slider values in percent (ids: snow, sat, ghost, vroll, hsync, intf, chroma, inv, sharp, tune, enc); `inv` is a switch: 0 off, 100 on; `enc` takes the encoding's index: 0 off, 1 Sync suppression, 2 Discret 11, 3 Syster, 4 Videocrypt |
 | `--zoom=<factor>` | Zoom in |
 | `--hide-panel` | Hide the panel |
 | `--shot=<file.png>` | Save a screenshot and the chain's 360×270 picture (`<file>_picture.png`), print the average frame time, then quit |

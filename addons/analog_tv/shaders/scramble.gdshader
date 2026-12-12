@@ -3,8 +3,8 @@
 //   2 Discret 11: each line delayed by 0, 0.9 or 1.8 µs (0, 6 or 12 px), black showing before it.
 //   3 Nagravision Syster: the lines sent in the order syster.gdshader gives (half of them over 19 lines out of place).
 //   4 Videocrypt: each line cut at a random point in its middle 76% and its two parts swapped.
-// Anything else passes the picture through (UPC scrambles the sync instead, in the H-sync stages). Over these three
-// the decoder, with no card in it, puts up its message (osd, drawn by analog_tv.gd).
+// Anything else passes the picture through (sync suppression scrambles the sync instead, in the H-sync stages).
+// Over these three the decoder, with no card in it, puts up its message (osd, drawn by analog_tv.gd).
 shader_type canvas_item;
 render_mode blend_disabled;
 #include "res://addons/analog_tv/shaders/common.gdshaderinc"

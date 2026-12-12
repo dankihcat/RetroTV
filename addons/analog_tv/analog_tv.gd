@@ -289,8 +289,8 @@ func _tick(frame_dt: float) -> void:
 	if free_run and playing:
 		_drift = fmod(_drift + dt * _DRIFT_SPEED, _LINE_PERIOD)
 	# Discret 11, Syster and Videocrypt scramble the picture at the head end (scramble.gdshader) and leave the sync
-	# alone. UPC's raised blanking and split sync pulses (hsync_common.gdshaderinc) leave the set's line sync at the
-	# mercy of the picture; below, enc means UPC.
+	# alone. Sync suppression's raised blanking and split sync pulses (hsync_common.gdshaderinc) leave the set's
+	# line sync at the mercy of the picture; below, enc means sync suppression.
 	_mat.scramble.set_shader_parameter("mode", s.encoding())
 	# The decoder first checks for a card for 3 s, then asks for one; the clock runs while paused too.
 	if s.encoding() != _osd_mode:
