@@ -3,7 +3,7 @@
 //   2 Discret 11: each line delayed by 0, 0.9 or 1.8 µs (0, 6 or 12 px), black showing before it.
 //   3 Nagravision Syster: the lines sent in the order syster.gdshader gives (half of them over 19 lines out of place).
 //   4 Videocrypt: each line cut at a random point in its middle 76% and its two parts swapped. The cut breaks the
-//     colour subcarrier's phase, so each line's hue jumps, by up to ±34° with its cut point.
+//     colour subcarrier's phase, so each line's hue is turned at random, anywhere up to ±180°.
 // Anything else passes the picture through (sync suppression scrambles the sync instead, in the H-sync stages).
 // Whatever the mode, the head end keeps the luma within PAL's range, black (16, the blanking level) to white (235):
 // a full-range source's darker shades would otherwise sink below the blanking.
@@ -27,7 +27,7 @@ void fragment() {
 	} else if (mode == 4) {
 		int cut = int(float(W) * (0.12 + 0.76 * rnd(seed, p.y, 24)));
 		c = px(src, (p.x + cut) % W, p.y);
-		float a = (fract(float(cut) * 0.37) - 0.5) * 1.2, y0 = luma(c);
+		float a = TAU * rnd(seed, p.y, 25), y0 = luma(c);
 		float u = c.b - y0, v = c.r - y0, cs = cos(a), sn = sin(a);
 		float u2 = u * cs - v * sn, v2 = u * sn + v * cs;
 		c = vec3(y0 + v2, y0 - (0.299 * v2 + 0.114 * u2) / 0.587, y0 + u2);
