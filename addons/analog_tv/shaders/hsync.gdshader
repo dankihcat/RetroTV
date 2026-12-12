@@ -1,7 +1,7 @@
 // H-sync pass 3 (W×H): each line drawn from where the oscillator put its start, so the blanking interval (porches,
 // sync tip, the olive PAL colour burst with its subcarrier dots) slides into view, the black-level offset applied,
-// and the hue turned by the colour reference error. Where segments meet, a 1-2-3-2-1 kernel gives the edges a
-// finite rise time; inside a segment the line is untouched.
+// and the hue turned by the colour reference error, from top to bottom. Where segments meet, a 1-2-3-2-1 kernel gives
+// the edges a finite rise time; inside a segment the line is untouched.
 shader_type canvas_item;
 render_mode blend_disabled;
 #include "res://addons/analog_tv/shaders/common.gdshaderinc"
@@ -22,9 +22,10 @@ uniform int enc_scroll = 0;  // encoded channel: lines the front porch dashes ha
 vec4 seg(int x, int y, int start, float o, float hc, float hs, vec3 burst) {
 	int u = wrap(start + x);
 	// Encoded channel: a second burst, chroma only, on the front porch, reaching 4 columns into the picture. It shows
-	// red: half a full red's chroma, with no luma in it.
+	// red: half a full red's chroma (U -18.7, V 78.9), with no luma in it, its hue turned like the picture's.
 	bool enc_burst = enc && u >= W - 4 && u < S0;
-	vec3 chroma = vec3(90.0, -38.0, -38.0);
+	float cU = -18.7 * hc - 78.9 * hs, cV = -18.7 * hs + 78.9 * hc;
+	vec3 chroma = vec3(1.14 * cV, -0.395 * cU - 0.581 * cV, 2.032 * cU);
 	// The blanking shows at its own, raised level, but the clamp's swings off it (where it lands on picture instead of
 	// the porch) move it with the picture.
 	float swing = o - 0.7 * 219.0 * (enc ? max(s, enc_lift) : s);
@@ -59,7 +60,12 @@ void fragment() {
 		int st = get24(texture(state, (vec2(float(p.y), 0.0) + 0.5) / ssz).rgb);
 		int start = wrap((st & 511) - slip * p.y - int(drift));
 		float o = float(st >> 9) / 32.0 - 64.0;
-		float hue = float(get24(texture(state, vec2(0.5, 1.5) / ssz).rgb)) / 16777215.0 * TAU;
+		// The hue error measured at the top and the bottom of the field, turning from the one to the other the short
+		// way round down the picture.
+		float h0 = float(get24(texture(state, vec2(0.5, 1.5) / ssz).rgb)) / 16777215.0;
+		float h1 = float(get24(texture(state, vec2(1.5, 1.5) / ssz).rgb)) / 16777215.0;
+		float f = clamp((float(p.y) - 9.5) / float(H - 20), 0.0, 1.0);
+		float hue = (h0 + f * (fract(h1 - h0 + 0.5) - 0.5)) * TAU;
 		float hc = cos(hue), hs = sin(hue);
 		// Burst tint (olive) as Y offset + U,V, turned by the same reference error.
 		float bY = 17.9, bU = -23.6 * hc - 8.9 * hs, bV = -23.6 * hs + 8.9 * hc;

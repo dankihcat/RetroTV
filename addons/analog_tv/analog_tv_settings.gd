@@ -1,11 +1,13 @@
 @tool
 class_name AnalogTVSettings
 extends Resource
-## The fault strengths of the analog TV chain, each 0-1 (inv and enc are switches: 0 off, 1 on). Saved as a .tres
-## file it makes a preset that any AnalogTV or AnalogTVDisplay can use; the chain reads the values every frame, so
-## changes show at once.
+## The fault strengths of the analog TV chain, each 0-1 (inv is a switch, 0 off and 1 on; enc picks an encoding).
+## Saved as a .tres file it makes a preset that any AnalogTV or AnalogTVDisplay can use; the chain reads the values
+## every frame, so changes show at once.
 
 const IDS: PackedStringArray = ["snow", "sat", "ghost", "vroll", "hsync", "intf", "chroma", "inv", "sharp", "tune", "enc"]
+## The scrambling systems enc picks from, by index.
+const ENCODINGS: PackedStringArray = ["Off", "UPC", "Discret 11", "Syster", "Videocrypt"]
 const DEFAULTS := {
 	"snow": 0.11, "sat": 0.0, "ghost": 0.11, "vroll": 0.0, "hsync": 0.0,
 	"intf": 0.05, "chroma": 0.05, "inv": 0.0, "sharp": 0.04, "tune": 0.5, "enc": 0.0,
@@ -25,7 +27,8 @@ const DEFAULTS := {
 @export_range(0.0, 1.0) var hsync := 0.0
 ## Herringbone pattern, brightness wave and sparks; it also weakens sync a little.
 @export_range(0.0, 1.0) var intf := 0.05
-## Colour shifted to the right of the luma and smeared.
+## Chroma: how late and how smeared the colour is. At 0 a well-set PAL set, the colour as soft as its 1.3 MHz
+## band allows; up to 1 µs late and VHS-soft at 1.
 @export_range(0.0, 1.0) var chroma := 0.05
 ## Inversion, on or off: 0 is the normal picture, 1 the negative (only the active video; see inverted()).
 @export_range(0.0, 1.0, 1.0) var inv := 0.0
@@ -37,9 +40,11 @@ const DEFAULTS := {
 ## picture turns to snow all at once; the video leaks into the sound as a buzz that follows the picture (AnalogTVAudio) before hiss takes over.
 @export_range(0.0, 1.0) var tune := 0.5
 
-## Encoded channel, on or off: the blanking is raised 30% of the way to white (60% while the video is negative)
-## and a white stripe cuts each line sync pulse in two, so the line sync tears with the picture (see encoded()).
-@export_range(0.0, 1.0, 1.0) var enc := 0.0
+## Encoding, an index into ENCODINGS (see encoding()). UPC: the blanking is raised 30% of the way to white (60%
+## while the video is negative) and a white stripe cuts each line sync pulse in two, so the line sync tears with
+## the picture. Discret 11: each line delayed by 0, 0.9 or 1.8 µs. Syster: the lines sent out of order through a
+## 32-line buffer. Videocrypt: each line cut at a random point and its two parts swapped.
+@export_range(0.0, 4.0, 1.0) var enc := 0.0
 
 ## The tuned zone of the fine tuning: anywhere in it the picture and the sound are clean.
 const TUNED_FROM := 0.48
@@ -57,9 +62,9 @@ func inverted() -> bool:
 	return inv >= 0.5
 
 
-## Whether the channel is encoded: enc is a switch, from 0.5 up it is on.
-func encoded() -> bool:
-	return enc >= 0.5
+## Which encoding the channel has, an index into ENCODINGS (0: none).
+func encoding() -> int:
+	return clampi(roundi(enc), 0, ENCODINGS.size() - 1)
 
 
 func reset() -> void:

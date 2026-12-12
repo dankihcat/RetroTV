@@ -29,7 +29,7 @@ A Godot 4.8 (.NET) project: a 3D model of an old TV set in a room, with a simula
 
 ## Structure
 
-- `addons/analog_tv/` – the signal chain as a self-contained Godot addon that can be copied into other projects; see [addons/analog_tv/README.md](addons/analog_tv/README.md). `analog_tv.gd` builds a series of 360×270 SubViewports, each running one shader on the previous stage's picture. The order: ghosting, sharpness, chroma shift, inversion, H-sync (in three passes), V-sync, interference, snow, saturation. The per-frame random and stateful values (colour killer, roll phase, interference sparks) advance at 30 frames per second, like the web version. The shaders are in the `shaders/` subfolder, the C# wrapper (`AnalogTv`) in `csharp/`.
+- `addons/analog_tv/` – the signal chain as a self-contained Godot addon that can be copied into other projects; see [addons/analog_tv/README.md](addons/analog_tv/README.md). `analog_tv.gd` builds a series of 360×270 SubViewports, each running one shader on the previous stage's picture. The order: head-end scrambling (Discret 11, Syster, Videocrypt), ghosting, sharpness, chroma shift, inversion, H-sync (in three passes), V-sync, interference, snow, saturation. The per-frame random and stateful values (colour killer, roll phase, interference sparks) advance at 30 frames per second, like the web version. The shaders are in the `shaders/` subfolder, the C# wrapper (`AnalogTv`) in `csharp/`.
 - `scripts/Main.cs` – the room, the model, the camera and the control panel. It uses the chain through the `AnalogTv` wrapper, and the set's sound (hiss, buzz, clicks, line whistle; see the addon's README) through `AnalogTvAudio`. Of the model's screen planes it keeps only the empty one visible and puts the chain's output on it with the `crt_screen.gdshader` material in `Local XZ` mode.
 - `scripts/TestCard.cs` – the web version's test card.
 
@@ -56,7 +56,7 @@ Godot_v4.8-stable_mono_win64_console.exe --path . -- --source=0 --set=hsync:30,s
 | Option | Meaning |
 |---|---|
 | `--source=<n>` | Source index (0 = test card) |
-| `--set=id:value,...` | Slider values in percent (ids: snow, sat, ghost, vroll, hsync, intf, chroma, inv, sharp, tune, enc); `inv` and `enc` are switches: 0 off, 100 on |
+| `--set=id:value,...` | Slider values in percent (ids: snow, sat, ghost, vroll, hsync, intf, chroma, inv, sharp, tune, enc); `inv` is a switch: 0 off, 100 on; `enc` takes the encoding's index: 0 off, 1 UPC, 2 Discret 11, 3 Syster, 4 Videocrypt |
 | `--zoom=<factor>` | Zoom in |
 | `--hide-panel` | Hide the panel |
 | `--shot=<file.png>` | Save a screenshot and the chain's 360×270 picture (`<file>_picture.png`), print the average frame time, then quit |

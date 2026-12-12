@@ -65,6 +65,9 @@ var _v_locked := true  # the field oscillator is locked to the field sync
 var _v_bounce := 0.0  # lines the locked field bounces off its sync
 var _enc_inverted := false  # encoded channel: the scrambler has flipped the video to negative
 var _enc_flip_in := 25.0  # seconds until it flips again
+var _osd_label: Label
+var _osd_mode := 0  # the encoding the decoder message is for
+var _osd_age := 0.0  # seconds since that encoding came on
 var _enc_scroll := 0  # encoded channel: lines the front porch dashes have run down (0-4)
 var _killer_on := false
 var _roll_seen := false
@@ -95,7 +98,9 @@ func _init() -> void:
 	source.add_child(_input)
 
 	var vp := source
-	for stage in ["ghost", "sharpness", "chroma", "inversion"]:
+	vp = _wrap(vp, "syster", Vector2i(HEIGHT, 2))  # a SubViewport is at least 2 px high; row 1 is unused
+	vp = _osd(vp)
+	for stage in ["scramble", "ghost", "sharpness", "chroma", "inversion"]:
 		vp = _wrap(vp, stage)
 	vp = _wrap(vp, "sync_smooth", Vector2i(WIDTH + 83, HEIGHT))
 	vp = _wrap(vp, "sync_state", Vector2i(HEIGHT, 2))
@@ -108,7 +113,10 @@ func _init() -> void:
 
 	# Inputs: each stage reads the one before; the H-sync passes all read the inversion stage's picture. Inversion
 	# comes before them, so it overloads the active video only, never the blanking they add.
-	_src("ghost", "source")
+	_src("scramble", "source")
+	_mat.scramble.set_shader_parameter("order", _vp.syster.get_texture())
+	_mat.scramble.set_shader_parameter("osd", _vp.osd.get_texture())
+	_src("ghost", "scramble")
 	_src("sharpness", "ghost")
 	_src("chroma", "sharpness")
 	_src("inversion", "chroma")
@@ -197,6 +205,29 @@ func _wrap(inner: SubViewport, stage: String, size := Vector2i(WIDTH, HEIGHT)) -
 	return vp
 
 
+# The decoder's message without a card, in its VCR-style on-screen font: scramble.gdshader lays it over the picture
+# it cannot descramble. _tick() sets its text.
+func _osd(inner: SubViewport) -> SubViewport:
+	var vp := _new_viewport(Vector2i(WIDTH, HEIGHT))
+	vp.transparent_bg = true
+	var font: FontFile = load("res://addons/analog_tv/fonts/vcr_osd_mono.ttf")
+	font.antialiasing = TextServer.FONT_ANTIALIASING_NONE
+	var label := Label.new()
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.position = Vector2(0, 186)
+	label.size = Vector2(WIDTH, 48)
+	label.add_theme_font_override("font", font)
+	label.add_theme_font_size_override("font_size", 18)
+	label.add_theme_color_override("font_color", Color8(235, 235, 235))
+	label.add_theme_color_override("font_outline_color", Color8(16, 16, 16))
+	label.add_theme_constant_override("outline_size", 3)
+	vp.add_child(label)
+	vp.add_child(inner)
+	_vp.osd = vp
+	_osd_label = label
+	return vp
+
+
 func _src(stage: String, from: String) -> void:
 	_mat[stage].set_shader_parameter("src", _vp[from].get_texture())
 
@@ -257,9 +288,20 @@ func _tick(frame_dt: float) -> void:
 		line_instability = 1.0
 	if free_run and playing:
 		_drift = fmod(_drift + dt * _DRIFT_SPEED, _LINE_PERIOD)
-	# Encoded channel: the raised blanking and the split sync pulses (hsync_common.gdshaderinc) leave the set's line
-	# sync at the mercy of the picture.
-	var enc := s.encoded()
+	# Discret 11, Syster and Videocrypt scramble the picture at the head end (scramble.gdshader) and leave the sync
+	# alone. UPC's raised blanking and split sync pulses (hsync_common.gdshaderinc) leave the set's line sync at the
+	# mercy of the picture; below, enc means UPC.
+	_mat.scramble.set_shader_parameter("mode", s.encoding())
+	# The decoder first checks for a card for 3 s, then asks for one; the clock runs while paused too.
+	if s.encoding() != _osd_mode:
+		_osd_mode = s.encoding()
+		_osd_age = 0.0
+	_osd_age += frame_dt
+	_osd_label.text = "PLEASE WAIT" if _osd_age < 3.0 else "PLEASE\nINSERT  CARD"
+	_mat.scramble.set_shader_parameter("seed", _seed)
+	_mat.syster.set_shader_parameter("on", s.encoding() == 3)
+	_mat.syster.set_shader_parameter("seed", _seed)
+	var enc := s.encoding() == 1
 	if enc:
 		line_instability = maxf(line_instability, 0.65)
 	# Encoded channel: every 20-30 s the scrambler flips the video between normal and negative.

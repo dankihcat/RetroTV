@@ -14,10 +14,10 @@ public partial class Main : Node3D
 	{
 		["snow"] = "Snow", ["sat"] = "Colour loss", ["ghost"] = "Ghosting", ["vroll"] = "V-hold", ["hsync"] = "H-sync loss",
 		["intf"] = "Interference", ["chroma"] = "Chroma shift", ["inv"] = "Inversion", ["sharp"] = "Sharpness",
-		["tune"] = "Fine tuning", ["enc"] = "Encoded channel",
+		["tune"] = "Fine tuning", ["enc"] = "Encoding",
 	};
 	// The effects that are switches, and their check box texts.
-	static readonly Dictionary<string, string> Switches = new() { ["inv"] = "Negative", ["enc"] = "On" };
+	static readonly Dictionary<string, string> Switches = new() { ["inv"] = "Negative" };
 
 	AnalogTv _tv;
 	AnalogTvAudio _audio;
@@ -205,6 +205,19 @@ public partial class Main : Node3D
 				check.ButtonPressed = AnalogTv.Defaults[id] >= 0.5;
 				_set[id] = x => check.ButtonPressed = x >= 50;
 				box.AddChild(Row(Names[id], check));
+				continue;
+			}
+			if (id == "enc")
+			{
+				var pick = new OptionButton { ClipText = true, CustomMinimumSize = new Vector2(60, 0) };
+				foreach (var e in AnalogTv.Encodings) pick.AddItem(e);
+				pick.ItemSelected += i => _tv[id] = i;
+				_set[id] = x =>
+				{
+					pick.Select((int)Math.Clamp(Math.Round(x), 0, AnalogTv.Encodings.Length - 1));
+					_tv[id] = pick.Selected;
+				};
+				box.AddChild(Row(Names[id], pick));
 				continue;
 			}
 			var slider = new HSlider { MinValue = 0, MaxValue = 100, Step = 1, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };

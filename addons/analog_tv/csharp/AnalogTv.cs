@@ -16,6 +16,8 @@ public sealed class AnalogTv
 
 	// The fault ids in the order of the web mixer, and their default strengths (0-1).
 	public static readonly string[] Ids = SettingsConstants["IDS"].AsStringArray();
+	// The encodings the enc setting picks from, by index (0: none).
+	public static readonly string[] Encodings = SettingsConstants["ENCODINGS"].AsStringArray();
 	public static readonly IReadOnlyDictionary<string, float> Defaults = SettingsConstants["DEFAULTS"]
 		.AsGodotDictionary().ToDictionary(kv => kv.Key.AsString(), kv => kv.Value.AsSingle());
 
