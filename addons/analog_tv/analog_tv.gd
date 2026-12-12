@@ -70,8 +70,6 @@ var _v_locked := true  # the field oscillator is locked to the field sync
 var _v_bounce := 0.0  # lines the locked field bounces off its sync
 var _enc_inverted := false  # encoded channel: the scrambler has flipped the video to negative
 var _enc_flip_in := 25.0  # seconds until it flips again
-var _vc_hue := 0.0  # Videocrypt: radians its hue is turned this frame
-var _vc_sat := 1.0  # Videocrypt: its saturation this frame
 # The decoder's message without a card, prerendered in its VCR-style on-screen font (fonts/render_osd.gd).
 const _OSD_WAIT := preload("res://addons/analog_tv/images/osd_wait.png")
 const _OSD_CARD := preload("res://addons/analog_tv/images/osd_insert_card.png")
@@ -304,12 +302,6 @@ func _tick(frame_dt: float) -> void:
 	_mat.hsync.set_shader_parameter("osd_on", s.encoding() >= 2)
 	_mat.hsync.set_shader_parameter("osd", _OSD_WAIT if _osd_age < 3.0 else _OSD_CARD)
 	_mat.scramble.set_shader_parameter("seed", _seed)
-	# Videocrypt's colour: the hue drifts back towards true and jumps a little each frame, the saturation flickers.
-	if s.encoding() == 4 and playing:
-		_vc_hue = _vc_hue * 0.92 + (_rng.randf() - 0.5) * 0.5
-		_vc_sat += (0.55 + 0.7 * _rng.randf() - _vc_sat) * 0.6
-	_mat.scramble.set_shader_parameter("vc_hue", _vc_hue)
-	_mat.scramble.set_shader_parameter("vc_sat", _vc_sat)
 	_mat.syster.set_shader_parameter("on", s.encoding() == 3)
 	_mat.syster.set_shader_parameter("seed", _seed)
 	var enc := s.encoding() == 1

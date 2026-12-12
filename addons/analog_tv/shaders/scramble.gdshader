@@ -2,10 +2,8 @@
 // is left alone, the set locks as usual). The keys change every frame.
 //   2 Discret 11: each line delayed by 0, 0.9 or 1.8 µs (0, 6 or 12 px), black showing before it.
 //   3 Nagravision Syster: the lines sent in the order syster.gdshader gives (half of them over 19 lines out of place).
-//   4 Videocrypt: each line cut at a random point in its middle 76% and its two parts swapped. Its colour is unsteady
-//     too: the hue is turned by vc_hue, which drifts and jumps from frame to frame, and differs from line to line with
-//     the cut point (the cut breaks the colour subcarrier's phase); the saturation is scaled by vc_sat, which
-//     flickers between about 55% and 125% (both set by analog_tv.gd).
+//   4 Videocrypt: each line cut at a random point in its middle 76% and its two parts swapped. The cut breaks the
+//     colour subcarrier's phase, so each line's hue jumps, by up to ±34° with its cut point.
 // Anything else passes the picture through (sync suppression scrambles the sync instead, in the H-sync stages).
 // Whatever the mode, the head end keeps the luma within PAL's range, black (16, the blanking level) to white (235):
 // a full-range source's darker shades would otherwise sink below the blanking.
@@ -17,8 +15,6 @@ uniform sampler2D src : filter_nearest;
 uniform sampler2D order : filter_nearest;
 uniform int mode = 0;
 uniform int seed = 0;
-uniform float vc_hue = 0.0;
-uniform float vc_sat = 1.0;
 
 void fragment() {
 	ivec2 p = pix(UV, ivec2(W, H));
@@ -31,8 +27,8 @@ void fragment() {
 	} else if (mode == 4) {
 		int cut = int(float(W) * (0.12 + 0.76 * rnd(seed, p.y, 24)));
 		c = px(src, (p.x + cut) % W, p.y);
-		float a = vc_hue + (fract(float(cut) * 0.37) - 0.5) * 0.6, y0 = luma(c);
-		float u = c.b - y0, v = c.r - y0, cs = cos(a) * vc_sat, sn = sin(a) * vc_sat;
+		float a = (fract(float(cut) * 0.37) - 0.5) * 1.2, y0 = luma(c);
+		float u = c.b - y0, v = c.r - y0, cs = cos(a), sn = sin(a);
 		float u2 = u * cs - v * sn, v2 = u * sn + v * cs;
 		c = vec3(y0 + v2, y0 - (0.299 * v2 + 0.114 * u2) / 0.587, y0 + u2);
 	} else {
