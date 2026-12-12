@@ -40,10 +40,10 @@ const DEFAULTS := {
 ## picture turns to snow all at once; the video leaks into the sound as a buzz that follows the picture (AnalogTVAudio) before hiss takes over.
 @export_range(0.0, 1.0) var tune := 0.5
 
-## Encoding, an index into ENCODINGS (see encoding()). Sync suppression: the blanking is raised 30% of the way to
-## white (60% while the video is negative) and a white stripe cuts each line sync pulse in two, so the line sync
-## tears with the picture. Discret 11: each line delayed by 0, 0.9 or 1.8 µs. Syster: the lines sent out of order
-## through a 32-line buffer. Videocrypt: each line cut at a random point and its two parts swapped.
+## Encoding, an index into ENCODINGS (see encoding()). Sync suppression: the blanking is raised 60% of the way to
+## white and a white stripe cuts each line sync pulse in two, so the line sync tears with the picture. Discret 11:
+## each line delayed by 0, 0.9 or 1.8 µs. Syster: the lines sent out of order through a 32-line buffer. Videocrypt:
+## each line cut at a random point and its two parts swapped.
 @export_range(0.0, 4.0, 1.0) var enc := 0.0
 
 ## The tuned zone of the fine tuning: anywhere in it the picture and the sound are clean.

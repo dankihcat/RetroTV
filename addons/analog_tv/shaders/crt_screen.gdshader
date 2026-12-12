@@ -13,6 +13,7 @@ uniform float screen_aspect = 1.333;
 uniform bool flip_x = false;
 uniform bool flip_y = false;
 uniform float brightness = 1.0;
+uniform int marker_line = -1;  // a picture line (0-269) to mark across the screen, for the waveform monitor
 
 varying vec2 local_xz;
 
@@ -33,4 +34,5 @@ void fragment() {
 	vec2 d = rim * 2.0 - 1.0;
 	float vignette = clamp(1.0 - 0.35 * dot(d * d, d * d), 0.0, 1.0);
 	ALBEDO = c * line * vignette * brightness;
+	if (int(floor(uv.y * 270.0)) == marker_line && uv.x >= 0.0 && uv.x <= 1.0) ALBEDO = vec3(1.0, 0.85, 0.1);
 }

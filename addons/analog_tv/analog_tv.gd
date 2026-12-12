@@ -1,7 +1,7 @@
 class_name AnalogTV
 extends Node
 ## The analog TV signal chain: a 360×270 picture goes through ghosting, sharpness, chroma delay, sync separation
-## and vertical deflection, then overload, interference, snow and colour killing. Feed it with input_texture or
+## and vertical deflection, then overload and colour killing; snow and interference ride on the signal itself. Feed it with input_texture or
 ## draw into source_viewport, then show output_texture anywhere (a material, a TextureRect, a 3D screen).
 ##
 ## Each stage is a 360×270 SubViewport whose ColorRect runs one shader on the previous stage's picture. A stage's
@@ -16,8 +16,7 @@ const _SHADERS := "res://addons/analog_tv/shaders/"
 const _LINE_PERIOD := 443.0  # a whole line with its blanking, in picture columns (P in hsync_common.gdshaderinc)
 const _DRIFT_SPEED := 3600.0  # columns per second a free-running picture races sideways
 const _ROLL_SPEED := 180.0  # lines per second the picture rolls while the field oscillator is off its sync
-const _ENCODED_LIFT := 0.3  # encoded channel: how far the blanking is raised towards white
-const _ENCODED_LIFT_NEGATIVE := 0.6  # the same while the video is negative
+const _ENCODED_LIFT := 0.6  # encoded channel: how far the blanking is raised towards white
 
 ## Interference sparks appeared in the picture, each with a size of 0-1; AnalogTVAudio clicks with them.
 signal sparked(sizes: PackedFloat32Array)
@@ -46,6 +45,12 @@ var _input := TextureRect.new()  # before the exports: their setters use it
 @export var screens: Array[GeometryInstance3D] = []
 
 ## The 360×270 viewport the chain starts from; 2D nodes added here become the picture.
+## Picture line (0-269) the waveform monitor shows (get_scope_texture()); -1 turns it off, and it costs nothing.
+var scope_line := -1:
+	set(value):
+		scope_line = clampi(value, -1, HEIGHT - 1)
+		_vp.scope.render_target_update_mode = \
+				SubViewport.UPDATE_ALWAYS if scope_line >= 0 else SubViewport.UPDATE_DISABLED
 var source_viewport: SubViewport:
 	get:
 		return _vp.source
@@ -65,10 +70,12 @@ var _v_locked := true  # the field oscillator is locked to the field sync
 var _v_bounce := 0.0  # lines the locked field bounces off its sync
 var _enc_inverted := false  # encoded channel: the scrambler has flipped the video to negative
 var _enc_flip_in := 25.0  # seconds until it flips again
-var _osd_label: Label
+# The decoder's message without a card, prerendered in its VCR-style on-screen font (fonts/render_osd.gd).
+const _OSD_WAIT := preload("res://addons/analog_tv/images/osd_wait.png")
+const _OSD_CARD := preload("res://addons/analog_tv/images/osd_insert_card.png")
 var _osd_mode := 0  # the encoding the decoder message is for
 var _osd_age := 0.0  # seconds since that encoding came on
-var _enc_scroll := 0  # encoded channel: lines the front porch dashes have run down (0-4)
+var _enc_scroll := 0  # encoded channel: lines the front porch dashes have run up (0-3)
 var _killer_on := false
 var _roll_seen := false
 var _seed := 0
@@ -99,7 +106,6 @@ func _init() -> void:
 
 	var vp := source
 	vp = _wrap(vp, "syster", Vector2i(HEIGHT, 2))  # a SubViewport is at least 2 px high; row 1 is unused
-	vp = _osd(vp)
 	for stage in ["scramble", "ghost", "sharpness", "chroma", "inversion"]:
 		vp = _wrap(vp, stage)
 	vp = _wrap(vp, "sync_smooth", Vector2i(WIDTH + 83, HEIGHT))
@@ -107,7 +113,7 @@ func _init() -> void:
 	vp = _wrap(vp, "hsync")
 	vp = _wrap(vp, "vroll_black", Vector2i(1, 1))
 	_vp.vroll_black.render_target_clear_mode = SubViewport.CLEAR_MODE_NEVER
-	for stage in ["vroll", "interference", "snow", "saturation"]:
+	for stage in ["vroll", "agc", "saturation"]:
 		vp = _wrap(vp, stage)
 	add_child(vp)
 
@@ -115,7 +121,6 @@ func _init() -> void:
 	# comes before them, so it overloads the active video only, never the blanking they add.
 	_src("scramble", "source")
 	_mat.scramble.set_shader_parameter("order", _vp.syster.get_texture())
-	_mat.scramble.set_shader_parameter("osd", _vp.osd.get_texture())
 	_src("ghost", "scramble")
 	_src("sharpness", "ghost")
 	_src("chroma", "sharpness")
@@ -128,9 +133,19 @@ func _init() -> void:
 	_src("vroll_black", "hsync")
 	_src("vroll", "hsync")
 	_mat.vroll.set_shader_parameter("black", _vp.vroll_black.get_texture())
-	_src("interference", "vroll")
-	_src("snow", "interference")
-	_src("saturation", "snow")
+	var scope := _new_viewport(Vector2i(886, 240))  # 2 px a sample of the 443-column line
+	var rect := ColorRect.new()
+	rect.size = Vector2(scope.size)
+	rect.material = ShaderMaterial.new()
+	rect.material.shader = load(_SHADERS + "scope.gdshader")
+	rect.material.set_shader_parameter("src", _vp.inversion.get_texture())
+	scope.add_child(rect)
+	scope.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	add_child(scope)
+	_vp.scope = scope
+	_mat.scope = rect.material
+	_src("agc", "vroll")
+	_src("saturation", "agc")
 
 
 func _ready() -> void:
@@ -144,6 +159,11 @@ func _ready() -> void:
 			screen.material_override = material
 		material.set_shader_parameter("picture", get_output_texture())
 	_tick(0.0)
+
+
+## The waveform monitor's picture of scope_line, 886×240.
+func get_scope_texture() -> ViewportTexture:
+	return _vp.scope.get_texture()
 
 
 ## The chain's result, 360×270; it updates every frame by itself.
@@ -205,29 +225,6 @@ func _wrap(inner: SubViewport, stage: String, size := Vector2i(WIDTH, HEIGHT)) -
 	return vp
 
 
-# The decoder's message without a card, in its VCR-style on-screen font: scramble.gdshader lays it over the picture
-# it cannot descramble. _tick() sets its text.
-func _osd(inner: SubViewport) -> SubViewport:
-	var vp := _new_viewport(Vector2i(WIDTH, HEIGHT))
-	vp.transparent_bg = true
-	var font: FontFile = load("res://addons/analog_tv/fonts/vcr_osd_mono.ttf")
-	font.antialiasing = TextServer.FONT_ANTIALIASING_NONE
-	var label := Label.new()
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.position = Vector2(0, 186)
-	label.size = Vector2(WIDTH, 48)
-	label.add_theme_font_override("font", font)
-	label.add_theme_font_size_override("font_size", 18)
-	label.add_theme_color_override("font_color", Color8(235, 235, 235))
-	label.add_theme_color_override("font_outline_color", Color8(16, 16, 16))
-	label.add_theme_constant_override("outline_size", 3)
-	vp.add_child(label)
-	vp.add_child(inner)
-	_vp.osd = vp
-	_osd_label = label
-	return vp
-
-
 func _src(stage: String, from: String) -> void:
 	_mat[stage].set_shader_parameter("src", _vp[from].get_texture())
 
@@ -268,9 +265,11 @@ func _tick(frame_dt: float) -> void:
 	_strength("ghost", s.ghost)
 	_mat.sharpness.set_shader_parameter("k", lerpf(s.sharp, 0.0, 0.8 * lo)
 			+ (1.0 - s.sharp) * smoothstep(0.0, 0.5, hp) + 2.0 * smoothstep(0.5, 0.8, hp))
-	_mat.sharpness.set_shader_parameter("contour", smoothstep(0.55, 0.8, hp))
-	_mat.sharpness.set_shader_parameter("t", _seed / 30.0)
-	_mat.sharpness.set_shader_parameter("grow", grow)
+	# The zigzag lies over the whole signal: the picture, the line blanking and sync, the field blanking.
+	for stage in ["sharpness", "sync_smooth", "sync_state", "hsync", "vroll", "scope"]:
+		_mat[stage].set_shader_parameter("zz_contour", smoothstep(0.55, 0.8, hp))
+		_mat[stage].set_shader_parameter("zz_t", _seed / 30.0)
+		_mat[stage].set_shader_parameter("zz_grow", grow)
 	_strength("chroma", _add(s.chroma, 0.3 * lo))
 
 	var hs := minf(1.0, s.hsync + 0.4 * snow + 0.1 * s.intf + 0.3 * smoothstep(0.6, 0.8, hp))
@@ -280,6 +279,9 @@ func _tick(frame_dt: float) -> void:
 	_mat.sync_state.set_shader_parameter("jn", snow)
 	_mat.sync_state.set_shader_parameter("seed", _seed)
 	_strength("hsync", hs)
+	var lift := s.hsync  # only H-sync loss raises the blanking: noise, interference and the zigzag ride on it
+	for stage in ["sync_smooth", "sync_state", "hsync", "scope"]:
+		_mat[stage].set_shader_parameter("lift", lift)
 	# Far out of tune on the low side, with the picture nearly lost in snow, the line oscillator runs free: the
 	# picture leans by a column a line and races to the right.
 	var lost := smoothstep(0.75, 0.9, lo)  # how far gone into free-running snow
@@ -297,7 +299,8 @@ func _tick(frame_dt: float) -> void:
 		_osd_mode = s.encoding()
 		_osd_age = 0.0
 	_osd_age += frame_dt
-	_osd_label.text = "PLEASE WAIT" if _osd_age < 3.0 else "PLEASE\nINSERT  CARD"
+	_mat.hsync.set_shader_parameter("osd_on", s.encoding() >= 2)
+	_mat.hsync.set_shader_parameter("osd", _OSD_WAIT if _osd_age < 3.0 else _OSD_CARD)
 	_mat.scramble.set_shader_parameter("seed", _seed)
 	_mat.syster.set_shader_parameter("on", s.encoding() == 3)
 	_mat.syster.set_shader_parameter("seed", _seed)
@@ -315,14 +318,15 @@ func _tick(frame_dt: float) -> void:
 			_enc_flip_in = _rng.randf_range(20.0, 30.0)
 	var negative := s.inverted() != _enc_inverted
 	_mat.inversion.set_shader_parameter("on", negative)
-	# The blanking is raised further while the video is negative.
-	var enc_lift := (_ENCODED_LIFT_NEGATIVE if negative else _ENCODED_LIFT) if enc else 0.0
-	for stage in ["sync_smooth", "sync_state", "hsync"]:
+	var enc_lift := _ENCODED_LIFT if enc else 0.0
+	for stage in ["sync_smooth", "sync_state", "hsync", "scope"]:
 		_mat[stage].set_shader_parameter("enc", enc)
 		_mat[stage].set_shader_parameter("enc_lift", enc_lift)
 	if enc and playing:
-		_enc_scroll = (_enc_scroll + 1) % 5
+		_enc_scroll = (_enc_scroll + 1) % 4
 	_mat.hsync.set_shader_parameter("enc_scroll", _enc_scroll)
+	_mat.scope.set_shader_parameter("enc_scroll", _enc_scroll)
+	_mat.scope.set_shader_parameter("line", maxi(scope_line, 0))
 	_mat.sync_smooth.set_shader_parameter("on", hs > 0.0 or enc)
 	_mat.sync_state.set_shader_parameter("on", hs > 0.0 or enc)
 	_mat.hsync.set_shader_parameter("on", hs > 0.0 or free_run or enc)
@@ -377,34 +381,47 @@ func _tick(frame_dt: float) -> void:
 	_mat.vroll.set_shader_parameter("on", rolling)
 	_mat.vroll.set_shader_parameter("off", off)
 	_mat.vroll.set_shader_parameter("seed", _seed)
+	_mat.scope.set_shader_parameter("v_on", rolling)
+	_mat.scope.set_shader_parameter("v_off", off)
+	_mat.scope.set_shader_parameter("v_lift", v_lift)
+	_mat.scope.set_shader_parameter("v_seed", _seed)
 
 
+	# Snow and interference are part of the signal (rf_noise.gdshaderinc): the H-sync stage puts them on every line,
+	# blanking and sync included, the V-roll stage on the field blanking, and the waveform monitor shows them.
+	# Interference sparks fall anywhere in the field, its blanking too. Past full strength the snow hides the
+	# picture entirely, as at the ends of the fine tuning.
 	var si := s.intf
-	_strength("interference", si)
-	_mat.interference.set_shader_parameter("t", _t)
-	_mat.interference.set_shader_parameter("seed", _seed)
+	var sn := lerpf(lerpf(snow, 1.25, smoothstep(0.8, 1.0, lo)), 1.25, gone)
+	var nb := 0
 	if playing:
-		var nb := 1 + floori(_rng.randf() * 5.0 * si) if si > 0.0 and _rng.randf() < 0.6 * si else 0
+		nb = 1 + floori(_rng.randf() * 5.0 * si) if si > 0.0 and _rng.randf() < 0.6 * si else 0
 		var sizes := PackedFloat32Array()
 		for k in nb:
-			_bars[k] = Vector4(floorf(_rng.randf() * (HEIGHT - 2)), floorf(_rng.randf() * WIDTH),
+			_bars[k] = Vector4(floorf(_rng.randf() * (_PERIOD - 2)), floorf(_rng.randf() * _LINE_PERIOD),
 					8.0 + _rng.randf() * 60.0, 2.0 if _rng.randf() < 0.4 else 1.0)
 			sizes.append(_bars[k].z / 68.0 * _bars[k].w / 2.0)
-		_mat.interference.set_shader_parameter("bar_count", nb)
-		_mat.interference.set_shader_parameter("bars", _bars)
 		if nb > 0:
 			sparked.emit(sizes)
-
-	# Past full strength the snow stage hides the picture entirely, as at the ends of the fine tuning.
-	_strength("snow", lerpf(lerpf(snow, 1.25, smoothstep(0.8, 1.0, lo)), 1.25, gone))
-	_mat.snow.set_shader_parameter("seed", _seed)
-	_mat.snow.set_shader_parameter("contrast", lerpf(1.0 + 1.6 * lost + 1.0 * grow, 2.6, gone))
+	for stage in ["hsync", "vroll", "scope"]:
+		_mat[stage].set_shader_parameter("intf", si)
+		_mat[stage].set_shader_parameter("intf_t", _t)
+		_mat[stage].set_shader_parameter("noise_seed", _seed)
+		_mat[stage].set_shader_parameter("snow", sn)
+		if playing:
+			_mat[stage].set_shader_parameter("bar_count", nb)
+			_mat[stage].set_shader_parameter("bars", _bars)
+	_mat.agc.set_shader_parameter("contrast", lerpf(1.0 + 1.6 * lost + 1.0 * grow, 2.6, gone))
 
 	# Colour killer: it holds colour or B/W for a few frames, then flips; above 35% this never stops.
 	var ss := _add(s.sat, smoothstep(0.05, 0.5, lo))
 	var ks := 1.0
+	# The colour signal itself, the burst with it, as the waveform monitor sees it: weakened by the colour loss,
+	# swollen when tuned high; the colour killer's chatter and its cut-off are the set's own doing and stay out.
+	var signal_chroma := 1.0
 	if ss > 0.0:
 		ks = 1.0 - ss * 1.05 + 0.12 * ss * sin(_t * 4.1) * sin(_t * 1.3)
+		signal_chroma = clampf(ks, 0.0, 1.0)
 		if ss > 0.35:
 			var p := minf(1.0, (ss - 0.35) / 0.3)
 			if playing and _rng.randf() < (0.25 if _killer_on else 0.1) * p:
@@ -430,6 +447,7 @@ func _tick(frame_dt: float) -> void:
 		else:
 			_burst_lost = false
 	_mat.saturation.set_shader_parameter("k", ks)
+	_mat.scope.set_shader_parameter("chroma_gain", signal_chroma * (1.0 + 3.0 * smoothstep(0.0, 0.7325, hp)))
 
 
 ## Two causes of the same fault, each 0-1, combined so that neither alone exceeds 1.

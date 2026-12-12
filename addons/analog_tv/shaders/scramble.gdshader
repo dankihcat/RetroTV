@@ -4,14 +4,14 @@
 //   3 Nagravision Syster: the lines sent in the order syster.gdshader gives (half of them over 19 lines out of place).
 //   4 Videocrypt: each line cut at a random point in its middle 76% and its two parts swapped.
 // Anything else passes the picture through (sync suppression scrambles the sync instead, in the H-sync stages).
-// Over these three the decoder, with no card in it, puts up its message (osd, drawn by analog_tv.gd).
+// Whatever the mode, the head end keeps the luma within PAL's range, black (16, the blanking level) to white (235):
+// a full-range source's darker shades would otherwise sink below the blanking.
 shader_type canvas_item;
 render_mode blend_disabled;
 #include "res://addons/analog_tv/shaders/common.gdshaderinc"
 
 uniform sampler2D src : filter_nearest;
 uniform sampler2D order : filter_nearest;
-uniform sampler2D osd : filter_nearest;
 uniform int mode = 0;
 uniform int seed = 0;
 
@@ -29,9 +29,7 @@ void fragment() {
 	} else {
 		c = px(src, p.x, p.y);
 	}
-	if (mode >= 2) {
-		vec4 m = texture(osd, (vec2(p) + 0.5) / vec2(float(W), float(H)));
-		c = mix(c, m.rgb * 255.0, m.a);
-	}
+	float y = luma(c);
+	c += clamp(y, 16.0, 235.0) - y;
 	COLOR = outc(c);
 }

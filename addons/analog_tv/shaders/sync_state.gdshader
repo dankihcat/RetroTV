@@ -82,10 +82,10 @@ void fragment() {
 			if (p.x == 0 ? y < TS : y >= H - TS) he +=mod(ph - float(S0) + float(P) / 2.0, float(P)) - float(P) / 2.0;
 			int u0 = int(jsround(ph)) + BL - FP;
 			float lk = 0.0;
-			for (int q = 0; q < BP; q++) lk += line_lum(src, u0 - BP + q, y, s);
+			for (int q = 0; q < BP; q++) lk += line_lum(src, u0 - BP + q, y);
 			// The clamp pulls the porch level it finds down towards black. Off the porch, on picture, the less stable
 			// the sync the harder and faster it swings: the black level jumps from line to line.
-			float porch = 16.0 + 219.0 * (enc ? max(s, enc_lift) : s), inst = enc ? 1.0 : s;
+			float porch = 16.0 + 219.0 * blank_lift(), inst = enc ? 1.0 : s;
 			float swing = (0.7 + 1.3 * inst) * (lk / float(BP) - porch);
 			o += (0.7 * (porch - 16.0) + swing - o) * (0.2 + 0.3 * inst);
 			int jt = 0;

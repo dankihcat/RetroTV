@@ -28,6 +28,10 @@ public partial class Main : Node3D
 	Control _panel;
 	Button _pause;
 	OptionButton _sourcePicker;
+	CheckBox _scopeOn;
+	HSlider _scopeLine;
+	Label _scopeLineText, _scopeCaption;
+	Control _scopeView;
 	readonly Dictionary<string, Action<double>> _set = new();  // effect id -> sets its control, in percent
 	readonly List<string> _sources = new();
 
@@ -153,6 +157,7 @@ public partial class Main : Node3D
 		var win = GetViewport().GetVisibleRect().Size;
 		float visibleWidth = 2 * _dist * Mathf.Tan(Mathf.DegToRad(_cam.Fov / 2)) * win.X / win.Y;
 		_cam.HOffset = _panel is { Visible: true } ? visibleWidth * _panel.Size.X / 2 / win.X : 0;
+		LayoutScope();
 	}
 
 	void BuildPanel()
@@ -240,6 +245,31 @@ public partial class Main : Node3D
 		box.AddChild(reset);
 		box.AddChild(new HSeparator());
 
+		// Waveform monitor: one picture line, marked across the screen, drawn at the bottom as a scope shows it.
+		_scopeOn = new CheckBox();
+		_scopeLine = new HSlider { MinValue = 1, MaxValue = AnalogTv.Height, Step = 1, Value = AnalogTv.Height / 2, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+		_scopeLineText = new Label { CustomMinimumSize = new Vector2(44, 0), HorizontalAlignment = HorizontalAlignment.Right };
+		_scopeOn.Toggled += _ => UpdateScope();
+		_scopeLine.ValueChanged += _ => UpdateScope();
+		box.AddChild(Row("Scope line", _scopeOn, _scopeLine, _scopeLineText));
+		var view = new TextureRect
+		{
+			Texture = _tv.Scope,
+			ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+			StretchMode = TextureRect.StretchModeEnum.Scale,
+		};
+		view.SetAnchorsPreset(Control.LayoutPreset.BottomWide);
+		view.OffsetLeft = 10;
+		view.OffsetTop = -250;
+		view.OffsetBottom = -10;
+		_scopeCaption = new Label { Position = new Vector2(8, 4), Modulate = new Color(.6f, 1, .65f, .8f) };
+		view.AddChild(_scopeCaption);
+		layer.AddChild(view);
+		_scopeView = view;
+		panel.Resized += LayoutScope;
+		UpdateScope();
+		box.AddChild(new HSeparator());
+
 		box.AddChild(Row("Volume", Percent(_audio.Volume, x => _audio.Volume = x)));
 		box.AddChild(Row("Whistle", Percent(_audio.Whistle, x => _audio.Whistle = x)));
 		box.AddChild(new Label
@@ -262,6 +292,23 @@ public partial class Main : Node3D
 		slider.Value = Math.Round(value * 100);
 		label.Text = slider.Value + "%";
 		return new Control[] { slider, label };
+	}
+
+	// The waveform monitor fills the bottom left of the panel.
+	void LayoutScope()
+	{
+		if (_scopeView != null) _scopeView.OffsetRight = _panel.Visible ? -_panel.Size.X - 10 : -10;
+	}
+
+	void UpdateScope()
+	{
+		int line = (int)_scopeLine.Value - 1;
+		bool on = _scopeOn.ButtonPressed;
+		_tv.ScopeLine = on ? line : -1;
+		_screen.SetShaderParameter("marker_line", on ? line : -1);
+		_scopeView.Visible = on;
+		_scopeLineText.Text = (line + 1).ToString();
+		_scopeCaption.Text = $"Line {line + 1}   10 µs/div   100 mV/div   0 V = blanking";
 	}
 
 	static HBoxContainer Row(string name, params Control[] controls)
@@ -332,6 +379,7 @@ public partial class Main : Node3D
 
 	// Command-line options after "--", for checking the picture without the editor:
 	//   --source=<index>  --set=snow:40,hsync:20  --zoom=<factor>  --hide-panel  --shot=<path.png>  --frames=<n>
+	//   --scope=<line 1-270> (waveform monitor on that line)
 	// --shot saves the window and the chain's 360×270 picture (<path>_picture.png) after n frames (default 90),
 	// prints the average frame time, then quits.
 	void ApplyArgs()
@@ -352,6 +400,7 @@ public partial class Main : Node3D
 					}
 					break;
 				case "--zoom": _dist /= float.Parse(val, System.Globalization.CultureInfo.InvariantCulture); UpdateCamera(); break;
+				case "--scope": _scopeLine.Value = int.Parse(val); _scopeOn.ButtonPressed = true; break;
 				case "--hide-panel": _panel.Visible = false; UpdateCamera(); break;
 				case "--shot": _shot = val; break;
 				case "--frames": _shotFrame = Math.Max(31, int.Parse(val)); break;

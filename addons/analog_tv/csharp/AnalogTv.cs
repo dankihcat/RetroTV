@@ -59,9 +59,17 @@ public sealed class AnalogTv
 		set => Node.Set("keep_aspect", value);
 	}
 
+	// Picture line (0-269) the waveform monitor shows in Scope; -1 turns it off.
+	public int ScopeLine
+	{
+		get => Node.Get("scope_line").AsInt32();
+		set => Node.Set("scope_line", value);
+	}
+
 	public SubViewport SourceViewport => Node.Get("source_viewport").As<SubViewport>();
 	public Texture2D Source => Node.Call("get_source_texture").As<Texture2D>();
 	public Texture2D Output => Node.Call("get_output_texture").As<Texture2D>();
+	public Texture2D Scope => Node.Call("get_scope_texture").As<Texture2D>();
 
 	public void ResetToDefaults() => Settings.Call("reset");
 }
